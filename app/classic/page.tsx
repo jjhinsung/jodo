@@ -374,8 +374,8 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
 
   return (
     <li
-      className={`group flex items-center gap-4 rounded-lg px-4 py-3 shadow-sm transition-colors ${
-        item.done ? "bg-[#F2E9DC]/45 text-[#5a4030]" : "bg-[#F2E9DC] text-[#2a1c14]"
+      className={`group flex items-center gap-4 rounded-lg border px-4 py-3 transition-colors ${
+        item.done ? "border-transparent bg-[#2f2017] text-[#8a6e57]" : "border-[#5a4030] bg-[#2a1c14] text-[#F2E9DC] hover:border-[#6b4d38]"
       } ${fresh ? "classic-pop" : ""}`}
     >
       <button
@@ -385,7 +385,7 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
         aria-label={`${item.done ? "Untick" : "Tick"} ${item.text}`}
         onClick={() => toggleClassicItem(item.id, listId)}
         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors ${
-          item.done ? "border-green-600 bg-green-600 text-white" : "border-[#8a6e57] hover:border-green-600 hover:bg-green-600/10"
+          item.done ? "border-green-600 bg-green-600 text-white" : "border-[#8a6e57] hover:border-green-500 hover:bg-green-500/10"
         }`}
       >
         {item.done ? "✓" : ""}
@@ -407,7 +407,7 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
             }
           }}
           aria-label="Edit task"
-          className="min-w-0 flex-1 rounded border border-[#C9A27E] bg-white px-1 text-lg focus:outline-none"
+          className="min-w-0 flex-1 rounded border border-[#C9A27E] bg-transparent px-1 text-lg focus:outline-none"
         />
       ) : (
         <button
@@ -426,7 +426,7 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
         type="button"
         aria-label={`Remove ${item.text}`}
         onClick={() => deleteClassicItem(item.id, listId)}
-        className="px-1 text-xl leading-none text-[#8a6e57] opacity-40 transition hover:text-red-600 hover:opacity-100 group-hover:opacity-80"
+        className="px-1 text-xl leading-none text-[#a88b72] opacity-40 transition hover:text-red-400 hover:opacity-100 group-hover:opacity-80"
       >
         ×
       </button>

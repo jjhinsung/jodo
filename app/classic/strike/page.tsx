@@ -230,9 +230,9 @@ export default function ClassicStrike() {
                       role="checkbox"
                       aria-checked={false}
                       onClick={() => toggleClassicItem(item.id, list.id)}
-                      className="group flex w-full items-center gap-4 rounded-lg bg-[#F2E9DC] px-4 py-3.5 text-left text-neutral-950 shadow-sm transition-colors hover:bg-white"
+                      className="group flex w-full items-center gap-4 rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-3.5 text-left transition-colors hover:border-green-500/70"
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-neutral-400 text-xs font-black text-transparent transition-colors group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-neutral-500 text-xs font-black text-transparent transition-colors group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white">
                         ✓
                       </span>
                       <span className="min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
