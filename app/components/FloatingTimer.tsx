@@ -10,7 +10,7 @@ import {
   breakThenNext,
   checkNextChecklistItem,
   checkNextClassicItem,
-  classicSecondsLeft,
+  classicClock,
   classicStatus,
   completeTask,
   continueStrike,
@@ -124,13 +124,13 @@ function viewOf(state: JodoState, now: number): View {
         thenPick: false,
         classicId: list.id,
         classicName: list.name,
-        taskSeconds: classicSecondsLeft(list, now),
+        taskSeconds: classicClock(list, now),
       };
     }
     return {
       kind: "classic",
       list,
-      seconds: classicSecondsLeft(list, now),
+      seconds: classicClock(list, now),
       doneCount: list.items.filter((i) => i.done).length,
     };
   }
@@ -147,7 +147,7 @@ function tabTitle(v: View) {
     case "break":
       return `☕ ${formatClock(v.seconds)} · Break left`;
     case "classic":
-      return `${v.seconds < 0 ? "🔴" : "⏱"} ${formatClock(v.seconds)} · ${v.list.name} (${v.doneCount}/${v.list.items.length})`;
+      return `${v.list.noTimer ? "∞" : v.seconds < 0 ? "🔴" : "⏱"} ${formatClock(v.seconds)} · ${v.list.name} (${v.doneCount}/${v.list.items.length})`;
     case "decide":
     case "pick":
       return `⏳ ${formatClock(v.seconds)} · Pick next task`;
@@ -469,7 +469,7 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
 
 
   if (view.kind === "classic") {
-    const over = view.seconds < 0;
+    const over = !view.list.noTimer && view.seconds < 0;
     const next = view.list.items.find((i) => !i.done);
     return (
       <div className={`${shell} relative`} style={{ backgroundColor: over ? "#DC2626" : "#1E3A8A", color: "#EFF6FF" }}>
@@ -478,6 +478,7 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
           <span className="truncate">{view.list.name}</span>
           <span className="shrink-0 font-normal opacity-70">
             {view.doneCount}/{view.list.items.length}
+            {view.list.noTimer && " · ∞"}
           </span>
         </p>
         <div className="flex flex-1 items-center justify-center font-mono font-extrabold tabular-nums leading-none" style={clockStyle}>
@@ -629,9 +630,9 @@ function paint(canvas: HTMLCanvasElement, v: View) {
       break;
     }
     case "classic":
-      bg = v.seconds < 0 ? "#DC2626" : "#1E3A8A";
+      bg = !v.list.noTimer && v.seconds < 0 ? "#DC2626" : "#1E3A8A";
       fg = "#EFF6FF";
-      top = `${v.list.name} · ${v.doneCount}/${v.list.items.length}`;
+      top = `${v.list.name} · ${v.doneCount}/${v.list.items.length}${v.list.noTimer ? " · ∞" : ""}`;
       clock = formatClock(v.seconds);
       bottom = v.list.items.find((i) => !i.done)?.text ?? "";
       bottom = bottom && `Next: ${bottom}`;

@@ -21,6 +21,7 @@ import {
   renameClassic,
   resetClassic,
   setClassicMinutes,
+  setClassicNoTimer,
   startClassic,
   toggleClassicItem,
   useJodo,
@@ -62,7 +63,7 @@ export default function ClassicPage() {
       <SideTitle word="CLASSIC" />
 
       <div data-dirt className="relative z-10 flex-1 min-w-0 pt-10 pb-44">
-        <main data-dirt className="px-5 sm:px-10 max-w-2xl mx-auto">
+        <main data-dirt className="px-5 sm:px-10 max-w-3xl mx-auto">
           <div className="lg:hidden">
             <ClassicTabs
               lists={state.classics}
@@ -98,7 +99,7 @@ export default function ClassicPage() {
             </div>
           </div>
           <p className="mt-1 text-sm text-[#a88b72]">
-            No priorities, no task timers. Just list it, give it one time limit, and strike.
+            No priorities, no task timers. Just list it, give it one time limit (or none), and strike.
           </p>
 
           <ListEditor key={`edit-${list.id}`} list={list} onStrike={strike} autoFocus={justCreated !== list.id} />
@@ -128,7 +129,7 @@ export default function ClassicPage() {
       <div className="pointer-events-none fixed bottom-0 right-0 lg:right-60 xl:right-64 left-24 sm:left-28 z-[12] h-48 bg-gradient-to-t from-[#2a1c14] via-[#2a1c14]/90 to-transparent" />
 
       <div className="fixed bottom-0 right-0 lg:right-60 xl:right-64 left-24 sm:left-28 z-20 pb-6 px-6 sm:px-10">
-        <div className="max-w-2xl mx-auto">
+        <div className="max-w-3xl mx-auto">
           {status === "striking" ? (
             <TransitionLink
               kind="slash"
@@ -145,7 +146,9 @@ export default function ClassicPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2E9DC] py-3.5 font-bold tracking-wide text-[#2a1c14] transition-colors hover:bg-white disabled:pointer-events-none disabled:bg-[#4a3424] disabled:text-[#a88b72]"
             >
               {canStrike
-                ? `Strike this list — ${open.length} ${open.length === 1 ? "task" : "tasks"} in ${formatMinutes(list.minutes || 30)} →`
+                ? `Strike this list — ${open.length} ${open.length === 1 ? "task" : "tasks"}${
+                    list.noTimer ? ", no timer" : ` in ${formatMinutes(list.minutes || 30)}`
+                  } →`
                 : "Add a task to strike this list"}
             </button>
           )}
@@ -211,7 +214,7 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
   function onTimeKey(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    if (!list.minutes) setClassicMinutes(30, list.id);
+    if (!list.minutes && !list.noTimer) setClassicMinutes(30, list.id);
     onStrike();
   }
 
@@ -262,14 +265,14 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
         </div>
 
         {list.items.length > 0 && (
-          <ol className="mt-3 space-y-1.5">
+          <ul className="mt-4 space-y-[3px]">
             {open.map((item, i) => (
-              <ItemRow key={item.id} item={item} n={i + 1} listId={list.id} fresh={item.text === lastAdded && i === open.length - 1} />
+              <ItemRow key={item.id} item={item} listId={list.id} fresh={item.text === lastAdded && i === open.length - 1} />
             ))}
             {done.map((item) => (
               <ItemRow key={item.id} item={item} listId={list.id} fresh={false} />
             ))}
-          </ol>
+          </ul>
         )}
 
         <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[#a88b72]">
@@ -294,7 +297,11 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
           )}
         </span>
         <div className="flex flex-wrap items-center gap-4">
-          <label className="flex items-baseline gap-2 rounded-xl border border-[#6b4d38] bg-[#2a1c14] px-4 py-2 focus-within:border-[#F2E9DC] focus-within:ring-2 focus-within:ring-[#C9A27E]/50">
+          <label
+            className={`flex items-baseline gap-2 rounded-xl border border-[#6b4d38] bg-[#2a1c14] px-4 py-2 transition-opacity focus-within:border-[#F2E9DC] focus-within:ring-2 focus-within:ring-[#C9A27E]/50 ${
+              list.noTimer ? "opacity-40" : ""
+            }`}
+          >
             <input
               ref={timeRef}
               type="number"
@@ -302,8 +309,8 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
               enterKeyHint="go"
               min={1}
               max={1440}
-              value={list.minutes || ""}
-              placeholder="30"
+              value={list.noTimer ? "" : list.minutes || ""}
+              placeholder={list.noTimer ? "—" : "30"}
               onChange={(e) => setClassicMinutes(Number(e.target.value), list.id)}
               onKeyDown={onTimeKey}
               onFocus={() => setStep("time")}
@@ -312,6 +319,20 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
             />
             <span className="text-lg font-semibold text-[#a88b72]">min</span>
           </label>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-pressed={!!list.noTimer}
+            onClick={() => setClassicNoTimer(!list.noTimer, list.id)}
+            title="No time limit — just get it done today"
+            className={`h-[3.75rem] rounded-xl border-2 px-4 text-base font-bold transition-colors ${
+              list.noTimer
+                ? "border-[#93C5FD] bg-[#93C5FD] text-[#1E3A8A]"
+                : "border-dashed border-[#93C5FD]/60 text-[#93C5FD] hover:border-[#93C5FD] hover:bg-[#93C5FD]/10"
+            }`}
+          >
+            ∞ No timer
+          </button>
           <div className="flex flex-wrap gap-2">
             {CLASSIC_PRESETS.map((m) => (
               <button
@@ -320,7 +341,7 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
                 tabIndex={-1}
                 onClick={() => setClassicMinutes(m, list.id)}
                 className={`h-10 min-w-11 rounded-lg border px-3 text-sm font-semibold transition-colors ${
-                  list.minutes === m
+                  list.minutes === m && !list.noTimer
                     ? "border-[#F2E9DC] bg-[#F2E9DC] text-[#2a1c14]"
                     : "border-[#6b4d38] bg-transparent text-[#d9c4aa] hover:border-[#C9A27E]"
                 }`}
@@ -330,7 +351,12 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
             ))}
           </div>
         </div>
-        {open.length > 0 && list.minutes > 0 && (
+        {open.length > 0 && list.noTimer && (
+          <p className="mt-2 text-xs text-[#a88b72]">
+            No time limit. Finish it whenever (by the end of the day, say). The clock just counts up.
+          </p>
+        )}
+        {open.length > 0 && list.minutes > 0 && !list.noTimer && (
           <p className="mt-2 text-xs text-[#a88b72]">
             {open.length} {open.length === 1 ? "task" : "tasks"} in {formatMinutes(list.minutes)} — about{" "}
             {Math.max(1, Math.round(list.minutes / open.length))} min each, in any order.
@@ -342,14 +368,14 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
 }
 
 /** A task on the list: tick it, click the text to edit, × to remove. */
-function ItemRow({ item, n, listId, fresh }: { item: ClassicItem; n?: number; listId: string; fresh: boolean }) {
+function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; fresh: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(item.text);
 
   return (
     <li
-      className={`group flex items-center gap-3 rounded-lg border px-3 py-2 ${
-        item.done ? "border-transparent bg-[#2f2017] text-[#8a6e57]" : "border-[#5a4030] bg-[#2a1c14]"
+      className={`group flex items-center gap-4 rounded-lg px-4 py-3 shadow-sm transition-colors ${
+        item.done ? "bg-[#F2E9DC]/45 text-[#5a4030]" : "bg-[#F2E9DC] text-[#2a1c14]"
       } ${fresh ? "classic-pop" : ""}`}
     >
       <button
@@ -358,13 +384,12 @@ function ItemRow({ item, n, listId, fresh }: { item: ClassicItem; n?: number; li
         aria-checked={item.done}
         aria-label={`${item.done ? "Untick" : "Tick"} ${item.text}`}
         onClick={() => toggleClassicItem(item.id, listId)}
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 text-xs font-black transition-colors ${
-          item.done ? "border-green-600 bg-green-600 text-white" : "border-[#8a6e57] hover:border-[#F2E9DC]"
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors ${
+          item.done ? "border-green-600 bg-green-600 text-white" : "border-[#8a6e57] hover:border-green-600 hover:bg-green-600/10"
         }`}
       >
         {item.done ? "✓" : ""}
       </button>
-      {n !== undefined && <span className="w-4 shrink-0 text-right text-xs tabular-nums text-[#8a6e57]">{n}</span>}
       {editing ? (
         <input
           autoFocus
@@ -382,7 +407,7 @@ function ItemRow({ item, n, listId, fresh }: { item: ClassicItem; n?: number; li
             }
           }}
           aria-label="Edit task"
-          className="min-w-0 flex-1 rounded border border-[#C9A27E] bg-transparent px-1 focus:outline-none"
+          className="min-w-0 flex-1 rounded border border-[#C9A27E] bg-white px-1 text-lg focus:outline-none"
         />
       ) : (
         <button
@@ -392,7 +417,7 @@ function ItemRow({ item, n, listId, fresh }: { item: ClassicItem; n?: number; li
             setEditing(true);
           }}
           title="Click to edit"
-          className={`min-w-0 flex-1 text-left break-words ${item.done ? "line-through" : "font-medium"}`}
+          className={`min-w-0 flex-1 text-left text-lg break-words ${item.done ? "line-through" : "font-medium"}`}
         >
           {item.text}
         </button>
@@ -401,7 +426,7 @@ function ItemRow({ item, n, listId, fresh }: { item: ClassicItem; n?: number; li
         type="button"
         aria-label={`Remove ${item.text}`}
         onClick={() => deleteClassicItem(item.id, listId)}
-        className="px-1 text-lg leading-none opacity-40 transition hover:text-red-400 hover:opacity-100 group-hover:opacity-70"
+        className="px-1 text-xl leading-none text-[#8a6e57] opacity-40 transition hover:text-red-600 hover:opacity-100 group-hover:opacity-80"
       >
         ×
       </button>

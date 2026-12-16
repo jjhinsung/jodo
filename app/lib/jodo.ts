@@ -28,6 +28,7 @@ export type ClassicList = {
   name: string;
   items: ClassicItem[];
   minutes: number; // time for the whole list (0 = not set yet)
+  noTimer?: boolean; // no time limit: the clock just counts up
   startedAt?: number; // striking since
   pausedMs?: number; // time spent on breaks while striking
   pause?: { startedAt: number; until: number };
@@ -169,6 +170,7 @@ function normalizeClassic(raw: unknown): ClassicList | null {
     name: typeof c.name === "string" && c.name.trim() ? c.name : "Untitled",
     items: normalizeItems(c.items),
     minutes: Math.max(0, Math.round(Number(c.minutes)) || 0),
+    noTimer: c.noTimer === true ? true : undefined,
     startedAt: typeof c.startedAt === "number" ? c.startedAt : undefined,
     pausedMs: typeof c.pausedMs === "number" ? c.pausedMs : undefined,
     pause:
@@ -763,7 +765,13 @@ export function checkNextClassicItem(listId?: string) {
 
 export function setClassicMinutes(minutes: number, listId?: string) {
   const m = Math.max(0, Math.min(24 * 60, Math.round(minutes) || 0));
-  updateClassic((c) => (c.minutes === m ? c : { ...c, minutes: m }), listId);
+  // picking a time switches "No timer" off
+  updateClassic((c) => (c.minutes === m && !c.noTimer ? c : { ...c, minutes: m, noTimer: undefined }), listId);
+}
+
+/** No time limit for the list (finish it whenever, e.g. by the end of the day). */
+export function setClassicNoTimer(on: boolean, listId?: string) {
+  updateClassic((c) => (!!c.noTimer === on ? c : { ...c, noTimer: on || undefined }), listId);
 }
 
 /** Start the clock on the whole list. */
@@ -772,7 +780,7 @@ export function startClassic(listId?: string) {
     if (classicStatus(c) === "striking" || !c.items.some((i) => !i.done)) return c;
     return {
       ...c,
-      minutes: c.minutes || DEFAULT_CLASSIC_MINUTES,
+      minutes: c.noTimer ? c.minutes : c.minutes || DEFAULT_CLASSIC_MINUTES,
       startedAt: Date.now(),
       pausedMs: 0,
       pause: undefined,
@@ -832,6 +840,18 @@ export function classicSecondsLeft(c: ClassicList, now: number) {
   const end = c.finishedAt ?? now;
   const elapsed = Math.max(0, end - c.startedAt - pausedTotal(c, end));
   return Math.round(c.minutes * 60 - elapsed / 1000);
+}
+
+/** Seconds spent striking so far (breaks not counted). */
+export function classicElapsedSeconds(c: ClassicList, now: number) {
+  if (c.startedAt === undefined) return 0;
+  const end = c.finishedAt ?? now;
+  return Math.round(Math.max(0, end - c.startedAt - pausedTotal(c, end)) / 1000);
+}
+
+/** What the list's clock shows: time left, or time spent counting up when it has no timer. */
+export function classicClock(c: ClassicList, now: number) {
+  return c.noTimer ? classicElapsedSeconds(c, now) : classicSecondsLeft(c, now);
 }
 
 /** How long a finished list took, in whole minutes (breaks not counted). */

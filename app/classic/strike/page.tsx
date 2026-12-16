@@ -15,6 +15,7 @@ import {
   activeClassic,
   addClassic,
   addClassicItem,
+  classicClock,
   classicSecondsLeft,
   classicStatus,
   classicTookMinutes,
@@ -24,6 +25,7 @@ import {
   resetClassic,
   resumeClassic,
   setClassicMinutes,
+  setClassicNoTimer,
   startClassic,
   stopClassic,
   toggleClassicItem,
@@ -50,14 +52,16 @@ export default function ClassicStrike() {
   const open = list.items.filter((i) => !i.done);
   const done = list.items.filter((i) => i.done);
   const pause = striking ? list.pause : undefined;
+  const noTimer = !!list.noTimer;
   const left = classicSecondsLeft(list, now);
-  const over = striking && left < 0;
+  const clock = classicClock(list, now); // counts up when there's no timer
+  const over = striking && !noTimer && left < 0;
   const strikeKey = `${list.id}:${list.startedAt ?? 0}`;
   const choosingBreak = askBreak === strikeKey && striking && !pause;
 
   // ring once when the list's time runs out
   useEffect(() => {
-    if (striking && !pause && left <= 0 && left > -5 && !rung.current.has(strikeKey)) {
+    if (striking && !noTimer && !pause && left <= 0 && left > -5 && !rung.current.has(strikeKey)) {
       rung.current.add(strikeKey);
       alarm.ring();
     }
@@ -146,7 +150,7 @@ export default function ClassicStrike() {
                     type="button"
                     onClick={() => setClassicMinutes(m, list.id)}
                     className={`h-10 min-w-12 rounded-lg border px-3 text-sm font-semibold transition-colors ${
-                      list.minutes === m
+                      list.minutes === m && !noTimer
                         ? "border-neutral-100 bg-neutral-100 text-neutral-950"
                         : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
                     }`}
@@ -154,6 +158,18 @@ export default function ClassicStrike() {
                     {formatMinutes(m)}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  aria-pressed={noTimer}
+                  onClick={() => setClassicNoTimer(!noTimer, list.id)}
+                  className={`h-10 rounded-lg border px-3 text-sm font-semibold transition-colors ${
+                    noTimer
+                      ? "border-[#93C5FD] bg-[#93C5FD] text-[#1E3A8A]"
+                      : "border-dashed border-[#93C5FD]/60 text-[#93C5FD] hover:border-[#93C5FD]"
+                  }`}
+                >
+                  ∞ No timer
+                </button>
               </div>
               <button
                 type="button"
@@ -161,7 +177,7 @@ export default function ClassicStrike() {
                 onClick={start}
                 className="mt-5 w-full rounded-xl bg-[#3B82F6] py-3.5 font-extrabold text-white transition hover:brightness-110"
               >
-                Start the clock — {formatMinutes(list.minutes || 30)}
+                {noTimer ? "Start — no timer" : `Start the clock — ${formatMinutes(list.minutes || 30)}`}
               </button>
             </section>
           )}
@@ -174,10 +190,16 @@ export default function ClassicStrike() {
               }`}
             >
               <p className={`text-xs font-bold uppercase tracking-[0.25em] ${over ? "text-red-100" : "text-[#93C5FD]"}`}>
-                {over ? "Over time — keep going" : pause ? "Paused" : "Left for the whole list"}
+                {over
+                  ? "Over time — keep going"
+                  : pause
+                    ? "Paused"
+                    : noTimer
+                      ? "No timer · time spent"
+                      : "Left for the whole list"}
               </p>
-              <p className="mt-2 font-mono text-6xl sm:text-7xl font-extrabold tabular-nums">{formatClock(left)}</p>
-              {!over && (
+              <p className="mt-2 font-mono text-6xl sm:text-7xl font-extrabold tabular-nums">{formatClock(clock)}</p>
+              {!over && !noTimer && (
                 <div className="mx-auto mt-4 h-2 max-w-md overflow-hidden rounded-full bg-neutral-800">
                   <div
                     className="h-full rounded-full bg-[#3B82F6]"
@@ -189,7 +211,7 @@ export default function ClassicStrike() {
                 <span className="font-bold">
                   {done.length} of {list.items.length}
                 </span>{" "}
-                done · {formatMinutes(list.minutes)} for the whole list
+                done · {noTimer ? "no time limit, finish whenever" : `${formatMinutes(list.minutes)} for the whole list`}
               </p>
             </section>
           )}
@@ -200,7 +222,7 @@ export default function ClassicStrike() {
               <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-[#93C5FD]">
                 To do · {open.length}
               </h2>
-              <ul className="space-y-2">
+              <ul className="space-y-[3px]">
                 {open.map((item) => (
                   <li key={item.id}>
                     <button
@@ -208,12 +230,12 @@ export default function ClassicStrike() {
                       role="checkbox"
                       aria-checked={false}
                       onClick={() => toggleClassicItem(item.id, list.id)}
-                      className="group flex w-full items-center gap-4 rounded-xl border-2 border-neutral-800 bg-neutral-900 px-5 py-4 text-left transition-colors hover:border-green-500/70"
+                      className="group flex w-full items-center gap-4 rounded-lg bg-[#F2E9DC] px-4 py-3.5 text-left text-neutral-950 shadow-sm transition-colors hover:bg-white"
                     >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-neutral-500 text-sm font-black text-transparent transition-colors group-hover:border-green-500 group-hover:text-green-500">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-neutral-400 text-xs font-black text-transparent transition-colors group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white">
                         ✓
                       </span>
-                      <span className="min-w-0 flex-1 text-lg font-semibold break-words">{item.text}</span>
+                      <span className="min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
                     </button>
                   </li>
                 ))}
@@ -236,7 +258,10 @@ export default function ClassicStrike() {
           {list.items.length > 0 && open.length === 0 && (
             <section className="rounded-2xl border border-green-800 bg-green-950 px-6 py-7 text-center">
               <p className="text-sm font-bold uppercase tracking-[0.25em] text-green-400">✓ List cleared</p>
-              {list.finishedAt !== undefined && list.minutes > 0 && (
+              {list.finishedAt !== undefined && noTimer && (
+                <p className="mt-2 text-2xl font-extrabold text-green-100">Took {formatMinutes(classicTookMinutes(list))}</p>
+              )}
+              {list.finishedAt !== undefined && list.minutes > 0 && !noTimer && (
                 <p className="mt-2 text-2xl font-extrabold text-green-100">
                   {classicTookMinutes(list)} min
                   <span className="text-base font-semibold text-green-300">
@@ -281,13 +306,14 @@ export default function ClassicStrike() {
           {done.length > 0 && (
             <section>
               <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-green-500">Done · {done.length}</h2>
-              <ul className="space-y-2">
+              <ul className="space-y-[3px]">
                 {done.map((item) => (
                   <li
                     key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-green-800 bg-green-900 px-5 py-3 text-green-100"
+                    className="flex items-center gap-4 rounded-lg bg-green-900/70 px-4 py-3 text-green-100"
                   >
-                    <span className="min-w-0 break-words line-through decoration-green-400/60">{item.text}</span>
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-black text-white">✓</span>
+                    <span className="min-w-0 flex-1 break-words line-through decoration-green-400/60">{item.text}</span>
                     <button
                       type="button"
                       onClick={() => toggleClassicItem(item.id, list.id)}

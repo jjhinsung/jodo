@@ -108,7 +108,7 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
                 ? "Empty"
                 : st === "done"
                   ? "All done"
-                  : `${left} left${c.minutes ? ` · ${c.minutes} min` : ""}${st === "striking" ? " · striking" : ""}`}
+                  : `${left} left${c.noTimer ? " · no timer" : c.minutes ? ` · ${c.minutes} min` : ""}${st === "striking" ? " · striking" : ""}`}
             </span>
           </button>
           {lists.length > 1 && (
