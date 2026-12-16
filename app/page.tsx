@@ -76,7 +76,7 @@ export default function Home() {
             <SwayText text="Plan first, then strike." />
           </p>
 
-          <div className="mt-6 flex items-center justify-center gap-5">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-5">
             <TransitionLink
                 kind="warp"
                 href="/plan"
@@ -112,17 +112,23 @@ export default function Home() {
             </TransitionLink>
           </div>
 
-          <p className="mt-6 text-center text-sm text-[#F2E9DC]/60">
-            Just errands?{" "}
+          {/* Classic: plain lists for errands — its own colour, royal blue */}
+          <div className="mt-10 flex flex-col items-center gap-3">
+            <p className="text-sm text-[#F2E9DC]/60">Just errands? A plain list with one timer.</p>
             <TransitionLink
               kind="slide"
               href="/classic"
-              className="font-semibold text-[#F2E9DC] underline decoration-[#93C5FD]/60 underline-offset-4 transition-colors hover:decoration-[#93C5FD] hover:text-white"
+              className="group relative inline-block px-14 py-5 rounded-xl bg-[#3B82F6] text-white font-bold text-xl tracking-wide transition-all duration-200 hover:-translate-y-1 hover:bg-[#60A5FA] hover:shadow-[0_10px_30px_-5px_rgba(59,130,246,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#3B82F6]/50"
             >
-              Try Classic →
-            </TransitionLink>{" "}
-            a plain list with one timer.
-          </p>
+              Classic
+              <span
+                aria-hidden="true"
+                className="absolute right-5 top-1/2 -translate-y-1/2 -translate-x-2 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100"
+              >
+                →
+              </span>
+            </TransitionLink>
+          </div>
         </div>
       </section>
 
