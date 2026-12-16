@@ -29,12 +29,13 @@ const STEPS = [
     body: "On Strike, click Float timer. A small window stays on top of every app with your countdown, Done, and Pause. Works best in Chrome or Edge.",
   },
   {
-    title: "Finish",
-    body: "Strike every task and the plan unlocks and turns green. Start a new plan whenever you’re ready.",
+    title: "Classic",
+    body: "For quick errands. List tasks with no priorities or timers (type, Enter, repeat), give the whole list one time limit, and strike it. Drag a Classic list into a plan to strike it as one task.",
   },
 ];
 
 const TIPS = [
+  { label: "Finish:", body: "strike every task and the plan unlocks and turns green." },
   { label: "Pause:", body: "pick a break length. Your timers freeze until the break ends." },
   { label: "Save plan:", body: "reuse routines you do often. Drag a saved plan onto a tab, or open a new tab from it." },
   { label: "Plans list:", body: "every plan sits on the right side. Locked plans are at the top and finished ones are at the bottom." },
@@ -110,6 +111,18 @@ export default function Home() {
               </span>
             </TransitionLink>
           </div>
+
+          <p className="mt-6 text-center text-sm text-[#F2E9DC]/60">
+            Just errands?{" "}
+            <TransitionLink
+              kind="slide"
+              href="/classic"
+              className="font-semibold text-[#F2E9DC] underline decoration-[#93C5FD]/60 underline-offset-4 transition-colors hover:decoration-[#93C5FD] hover:text-white"
+            >
+              Try Classic →
+            </TransitionLink>{" "}
+            a plain list with one timer.
+          </p>
         </div>
       </section>
 

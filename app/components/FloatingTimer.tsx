@@ -8,16 +8,23 @@ import {
   PRIORITY_COLORS,
   activePlan,
   breakThenNext,
+  checkNextChecklistItem,
+  checkNextClassicItem,
+  classicSecondsLeft,
+  classicStatus,
   completeTask,
   continueStrike,
   formatClock,
+  pauseClassic,
   pausePlan,
+  resumeClassic,
   resumePlan,
   secondsLeft,
   settleBetween,
   startTask,
   strikeQueue,
   useJodo,
+  type ClassicList,
   type JodoState,
   type Task,
 } from "../lib/jodo";
@@ -58,7 +65,17 @@ export function useFloat() {
 
 type View =
   | { kind: "run"; task: Task; seconds: number; more: number }
-  | { kind: "break"; seconds: number; total: number; thenPick: boolean; task?: Task; taskSeconds?: number }
+  | {
+      kind: "break";
+      seconds: number;
+      total: number;
+      thenPick: boolean;
+      task?: Task;
+      taskSeconds?: number;
+      classicId?: string; // a Classic list's break (else the plan's)
+      classicName?: string;
+    }
+  | { kind: "classic"; list: ClassicList; seconds: number; doneCount: number }
   | { kind: "decide"; seconds: number }
   | { kind: "pick"; seconds: number; offered: Task[] }
   | { kind: "ready"; offered: Task[] }
@@ -94,6 +111,30 @@ function viewOf(state: JodoState, now: number): View {
     const seconds = Math.min(DECIDE_SECONDS, Math.max(0, Math.ceil((plan.between.at + DECIDE_SECONDS * 1000 - now) / 1000)));
     return plan.between.picking ? { kind: "pick", seconds, offered } : { kind: "decide", seconds };
   }
+
+  // a Classic list on the clock (the one you're looking at, if it's striking)
+  const striking = state.classics.filter((c) => classicStatus(c) === "striking");
+  const list = striking.find((c) => c.id === state.activeClassicId) ?? striking[0];
+  if (list) {
+    if (list.pause) {
+      return {
+        kind: "break",
+        seconds: Math.max(0, Math.round((list.pause.until - now) / 1000)),
+        total: Math.max(1, Math.round((list.pause.until - list.pause.startedAt) / 1000)),
+        thenPick: false,
+        classicId: list.id,
+        classicName: list.name,
+        taskSeconds: classicSecondsLeft(list, now),
+      };
+    }
+    return {
+      kind: "classic",
+      list,
+      seconds: classicSecondsLeft(list, now),
+      doneCount: list.items.filter((i) => i.done).length,
+    };
+  }
+
   if (offered.length > 0) return { kind: "ready", offered };
   if (plan.tasks.length > 0) return { kind: "idle", label: "All struck ✓" };
   return { kind: "idle", label: "No tasks yet" };
@@ -105,6 +146,8 @@ function tabTitle(v: View) {
       return `${v.seconds < 0 ? "🔴" : "⏱"} ${formatClock(v.seconds)} · ${v.task.action}`;
     case "break":
       return `☕ ${formatClock(v.seconds)} · Break left`;
+    case "classic":
+      return `${v.seconds < 0 ? "🔴" : "⏱"} ${formatClock(v.seconds)} · ${v.list.name} (${v.doneCount}/${v.list.items.length})`;
     case "decide":
     case "pick":
       return `⏳ ${formatClock(v.seconds)} · Pick next task`;
@@ -183,6 +226,7 @@ export function FloatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (plan.pause && now >= plan.pause.until) resumePlan();
     else if (plan.between && now >= plan.between.at + DECIDE_SECONDS * 1000) settleBetween(now);
+    for (const c of state.classics) if (c.pause && now >= c.pause.until) resumeClassic(c.id);
   });
 
   // countdown in the tab title
@@ -275,8 +319,11 @@ export function FloatProvider({ children }: { children: ReactNode }) {
 function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
   const [breakFor, setBreakFor] = useState<string | null>(null);
   // the break chooser belongs to the moment it was opened for, and closes itself if that moment passes
-  const momentKey = view.kind === "run" ? `run:${view.task.id}` : view.kind;
-  const choosingBreak = breakFor === momentKey && (view.kind === "decide" || view.kind === "pick" || view.kind === "run");
+  const momentKey =
+    view.kind === "run" ? `run:${view.task.id}` : view.kind === "classic" ? `classic:${view.list.id}` : view.kind;
+  const choosingBreak =
+    breakFor === momentKey &&
+    (view.kind === "decide" || view.kind === "pick" || view.kind === "run" || view.kind === "classic");
 
   const shell = "flex h-screen w-screen flex-col gap-1.5 px-2.5 py-2 select-none overflow-hidden";
   const btn = "rounded-md px-2.5 py-1 text-xs font-bold transition-colors";
@@ -307,6 +354,7 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
               type="button"
               onClick={() => {
                 if (view.kind === "run") pausePlan(m);
+                else if (view.kind === "classic") pauseClassic(m, view.list.id);
                 else breakThenNext(m);
                 setBreakFor(null);
               }}
@@ -325,6 +373,9 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
 
   if (view.kind === "run") {
     const over = view.seconds < 0;
+    const list = view.task.checklist;
+    const checklistNext = list?.find((i) => !i.done);
+    const checklistCount = list ? `${list.filter((i) => i.done).length}/${list.length}` : "";
     const c = PRIORITY_COLORS[view.task.priority] ?? PRIORITY_COLORS[2];
     const bg = over ? "#DC2626" : c.bg;
     const fg = over ? "#FFFFFF" : c.fg;
@@ -336,13 +387,26 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
           {formatClock(view.seconds)}
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => completeTask(view.task.id)}
-            className={`${btn} flex-1 bg-neutral-950 text-white hover:bg-black`}
-          >
-            Done ✓
-          </button>
+          {checklistNext ? (
+            <button
+              type="button"
+              onClick={() => checkNextChecklistItem(view.task.id)}
+              title={`Tick “${checklistNext.text}”`}
+              className={`${btn} flex min-w-0 flex-1 items-center gap-1.5 bg-neutral-950 text-white hover:bg-black`}
+            >
+              <span className="shrink-0">✓</span>
+              <span className="truncate">{checklistNext.text}</span>
+              <span className="ml-auto shrink-0 font-normal opacity-60">{checklistCount}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => completeTask(view.task.id)}
+              className={`${btn} flex-1 bg-neutral-950 text-white hover:bg-black`}
+            >
+              Done ✓
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setBreakFor(momentKey)}
@@ -379,6 +443,12 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
               style={{ width: `${(view.seconds / view.total) * 100}%`, background: color, transition: "width 1s linear, background 0.3s" }}
             />
           </div>
+          {view.classicName && view.taskSeconds !== undefined && (
+            <p className="mt-1 flex w-full items-center justify-between gap-2 text-[11px] leading-tight text-neutral-400">
+              <span className="truncate">⏸ {view.classicName}</span>
+              <span className="shrink-0 font-mono tabular-nums">{formatClock(view.taskSeconds)}</span>
+            </p>
+          )}
           {view.task && view.taskSeconds !== undefined && (
             <p className="mt-1 flex w-full items-center justify-between gap-2 text-[11px] leading-tight text-neutral-400">
               <span className="truncate">⏸ {view.task.action}</span>
@@ -386,13 +456,52 @@ function FloatCard({ view, onClose }: { view: View; onClose: () => void }) {
             </p>
           )}
         </div>
-        <button type="button" onClick={() => resumePlan()} className={`${btn} bg-neutral-100 text-neutral-950 hover:bg-white`}>
+        <button
+          type="button"
+          onClick={() => (view.classicId ? resumeClassic(view.classicId) : resumePlan())}
+          className={`${btn} bg-neutral-100 text-neutral-950 hover:bg-white`}
+        >
           {view.thenPick ? "I'm back — pick next" : "I'm back — resume"}
         </button>
       </div>
     );
   }
 
+
+  if (view.kind === "classic") {
+    const over = view.seconds < 0;
+    const next = view.list.items.find((i) => !i.done);
+    return (
+      <div className={`${shell} relative`} style={{ backgroundColor: over ? "#DC2626" : "#1E3A8A", color: "#EFF6FF" }}>
+        {close}
+        <p className="flex items-baseline gap-1.5 pr-5 text-xs font-bold leading-tight">
+          <span className="truncate">{view.list.name}</span>
+          <span className="shrink-0 font-normal opacity-70">
+            {view.doneCount}/{view.list.items.length}
+          </span>
+        </p>
+        <div className="flex flex-1 items-center justify-center font-mono font-extrabold tabular-nums leading-none" style={clockStyle}>
+          {formatClock(view.seconds)}
+        </div>
+        <div className="flex items-center gap-2">
+          {next && (
+            <button
+              type="button"
+              onClick={() => checkNextClassicItem(view.list.id)}
+              title={`Tick “${next.text}”`}
+              className={`${btn} flex min-w-0 flex-1 items-center gap-1.5 bg-neutral-950 text-white hover:bg-black`}
+            >
+              <span className="shrink-0">✓</span>
+              <span className="truncate">{next.text}</span>
+            </button>
+          )}
+          <button type="button" onClick={() => setBreakFor(momentKey)} className={`${btn} bg-black/25 hover:bg-black/35`}>
+            Pause
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (view.kind === "decide") {
     return (
@@ -510,13 +619,32 @@ function paint(canvas: HTMLCanvasElement, v: View) {
       fg = v.seconds < 0 ? "#FFFFFF" : c.fg;
       top = v.task.action;
       clock = formatClock(v.seconds);
-      bottom = v.seconds < 0 ? "Over time" : v.more > 0 ? `+${v.more} more running` : "";
+      bottom = v.task.checklist
+        ? `${v.task.checklist.filter((i) => i.done).length}/${v.task.checklist.length} · next: ${v.task.checklist.find((i) => !i.done)?.text ?? "done"}`
+        : v.seconds < 0
+          ? "Over time"
+          : v.more > 0
+            ? `+${v.more} more running`
+            : "";
       break;
     }
+    case "classic":
+      bg = v.seconds < 0 ? "#DC2626" : "#1E3A8A";
+      fg = "#EFF6FF";
+      top = `${v.list.name} · ${v.doneCount}/${v.list.items.length}`;
+      clock = formatClock(v.seconds);
+      bottom = v.list.items.find((i) => !i.done)?.text ?? "";
+      bottom = bottom && `Next: ${bottom}`;
+      break;
     case "break":
       top = "☕ Paused · break left";
       clock = formatClock(v.seconds);
-      bottom = v.task && v.taskSeconds !== undefined ? `⏸ ${v.task.action} · ${formatClock(v.taskSeconds)}` : v.thenPick ? "Then pick your next task" : "";
+      bottom =
+        v.taskSeconds !== undefined && (v.task || v.classicName)
+          ? `⏸ ${v.task?.action ?? v.classicName} · ${formatClock(v.taskSeconds)}`
+          : v.thenPick
+            ? "Then pick your next task"
+            : "";
       break;
     case "decide":
       top = "✓ Struck";

@@ -12,6 +12,27 @@ export type Task = {
   startedAt?: number;
   completedAt?: number;
   pausedMs?: number; // time spent on breaks while this task was running
+  /** A Classic list dropped into a plan: tick these off; ticking the last one finishes the task. */
+  checklist?: ClassicItem[];
+};
+
+/** One line on a Classic list ("Laundry"). */
+export type ClassicItem = { id: string; text: string; done: boolean; doneAt?: number };
+
+/**
+ * A Classic list: a plain to-do list for errands. No priorities, no per-task timers —
+ * just items and one time limit for the whole list.
+ */
+export type ClassicList = {
+  id: string;
+  name: string;
+  items: ClassicItem[];
+  minutes: number; // time for the whole list (0 = not set yet)
+  startedAt?: number; // striking since
+  pausedMs?: number; // time spent on breaks while striking
+  pause?: { startedAt: number; until: number };
+  finishedAt?: number; // every item ticked off while striking
+  createdAt: number;
 };
 
 /**
@@ -41,7 +62,7 @@ export type Plan = {
 };
 
 /** A reusable plan ("Morning routine") you can drop back in any day. */
-export type SavedTask = { action: string; priority: number; minutes: number };
+export type SavedTask = { action: string; priority: number; minutes: number; checklist?: string[] };
 export type SavedPlan = { id: string; name: string; tasks: SavedTask[]; createdAt: number };
 
 export type JodoState = {
@@ -50,6 +71,8 @@ export type JodoState = {
   visibleCount: number; // how many "next" tasks Strike shows (default 3)
   multitask: boolean; // allow several tasks in progress at once
   saved: SavedPlan[];
+  classics: ClassicList[];
+  activeClassicId: string;
 };
 
 /** After finishing a task (or a break) you get this long to pick — otherwise a random task starts. */
@@ -72,6 +95,9 @@ export function priorityStyle(p: number): CSSProperties {
 }
 export const DEFAULT_TIMER = 15; // minutes
 export const TIMER_PRESETS = [5, 10, 15, 25, 45, 60];
+/** Time for a whole Classic list */
+export const CLASSIC_PRESETS = [15, 30, 45, 60, 90, 120];
+export const DEFAULT_CLASSIC_MINUTES = 30;
 
 // Older saves sized tasks by class (A/B/C…) instead of minutes.
 const OLD_CLASS_MINUTES: Record<string, number> = { A: 10, B: 20, C: 60, D: 60, E: 60 };
@@ -83,12 +109,15 @@ const KEY = "jodo-state-v2";
 const OLD_KEYS = ["jodo-state", "jodo-tasks"]; // single-list versions
 
 const DEFAULT_PLAN: Plan = { id: "default", name: "Today", tasks: [], locked: false, createdAt: 0 };
+const DEFAULT_CLASSIC: ClassicList = { id: "classic-default", name: "Errands", items: [], minutes: 0, createdAt: 0 };
 const EMPTY: JodoState = {
   plans: [DEFAULT_PLAN],
   activePlanId: "default",
   visibleCount: 3,
   multitask: false,
   saved: [],
+  classics: [DEFAULT_CLASSIC],
+  activeClassicId: DEFAULT_CLASSIC.id,
 };
 
 // ---------- parsing / migration ----------
@@ -113,6 +142,41 @@ function normalizeTask(raw: unknown): Task | null {
     startedAt: typeof t.startedAt === "number" ? t.startedAt : undefined,
     completedAt: typeof t.completedAt === "number" ? t.completedAt : undefined,
     pausedMs: typeof t.pausedMs === "number" ? t.pausedMs : undefined,
+    checklist: Array.isArray(t.checklist) ? normalizeItems(t.checklist) : undefined,
+  };
+}
+
+function normalizeItems(list: unknown): ClassicItem[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((i): i is Record<string, unknown> => Boolean(i) && typeof i === "object")
+    .filter((i) => typeof i.id === "string" && typeof i.text === "string")
+    .map((i) => ({
+      id: String(i.id),
+      text: String(i.text),
+      done: Boolean(i.done),
+      doneAt: typeof i.doneAt === "number" ? i.doneAt : undefined,
+    }));
+}
+
+function normalizeClassic(raw: unknown): ClassicList | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.id !== "string") return null;
+  const pause = c.pause as { startedAt?: unknown; until?: unknown } | undefined;
+  return {
+    id: c.id,
+    name: typeof c.name === "string" && c.name.trim() ? c.name : "Untitled",
+    items: normalizeItems(c.items),
+    minutes: Math.max(0, Math.round(Number(c.minutes)) || 0),
+    startedAt: typeof c.startedAt === "number" ? c.startedAt : undefined,
+    pausedMs: typeof c.pausedMs === "number" ? c.pausedMs : undefined,
+    pause:
+      pause && typeof pause.startedAt === "number" && typeof pause.until === "number"
+        ? { startedAt: pause.startedAt, until: pause.until }
+        : undefined,
+    finishedAt: typeof c.finishedAt === "number" ? c.finishedAt : undefined,
+    createdAt: Number(c.createdAt) || 0,
   };
 }
 
@@ -154,6 +218,7 @@ function normalizeSaved(raw: unknown): SavedPlan | null {
       action: String(t.action),
       priority: Math.min(3, Math.max(1, Number(t.priority) || 2)),
       minutes: Math.max(1, Math.round(Number(t.minutes)) || DEFAULT_TIMER),
+      checklist: Array.isArray(t.checklist) ? t.checklist.map(String) : undefined,
     }));
   return {
     id: s.id,
@@ -165,7 +230,16 @@ function normalizeSaved(raw: unknown): SavedPlan | null {
 
 function settings(data: Record<string, unknown> | null) {
   const count = Number(data?.visibleCount);
+  const parsed = Array.isArray(data?.classics)
+    ? data.classics.map(normalizeClassic).filter((c: ClassicList | null): c is ClassicList => c !== null)
+    : [];
+  const classics = parsed.length > 0 ? parsed : EMPTY.classics;
+  const activeClassicId = classics.some((c: ClassicList) => c.id === data?.activeClassicId)
+    ? String(data?.activeClassicId)
+    : classics[0].id;
   return {
+    classics,
+    activeClassicId,
     visibleCount: count >= 1 ? Math.min(3, Math.round(count)) : 3,
     multitask: Boolean(data?.multitask),
     saved: Array.isArray(data?.saved)
@@ -428,7 +502,16 @@ export function reopenTask(id: string) {
   updatePlan((p) => ({
     ...p,
     tasks: p.tasks.map((t) =>
-      t.id === id ? { ...t, status: "todo", startedAt: undefined, completedAt: undefined, pausedMs: undefined } : t,
+      t.id === id
+        ? {
+            ...t,
+            status: "todo",
+            startedAt: undefined,
+            completedAt: undefined,
+            pausedMs: undefined,
+            checklist: t.checklist?.map((i) => ({ ...i, done: false, doneAt: undefined })),
+          }
+        : t,
     ),
   }));
 }
@@ -477,7 +560,12 @@ export function savePlan(planId: string) {
     if (!plan || plan.tasks.length === 0) return s;
     const tasks: SavedTask[] = [...plan.tasks]
       .sort(byImportance)
-      .map(({ action, priority, minutes }) => ({ action, priority, minutes }));
+      .map(({ action, priority, minutes, checklist }) => ({
+        action,
+        priority,
+        minutes,
+        checklist: checklist?.map((i) => i.text),
+      }));
     const same = s.saved.find((x) => x.name.trim().toLowerCase() === plan.name.trim().toLowerCase());
     if (same) {
       return { ...s, saved: s.saved.map((x) => (x.id === same.id ? { ...x, name: plan.name, tasks } : x)) };
@@ -501,7 +589,13 @@ export function applySaved(id: string, intoPlanId?: string) {
     if (!saved) return s;
     const now = Date.now();
     const fresh = saved.tasks.map(
-      (t, i): Task => ({ id: crypto.randomUUID(), ...t, status: "todo", createdAt: now + i }),
+      ({ checklist, ...t }, i): Task => ({
+        id: crypto.randomUUID(),
+        ...t,
+        checklist: checklist?.map((text) => ({ id: crypto.randomUUID(), text, done: false })),
+        status: "todo",
+        createdAt: now + i,
+      }),
     );
     const target = intoPlanId ? s.plans.find((p) => p.id === intoPlanId && !p.locked) : undefined;
     if (target) {
@@ -514,6 +608,236 @@ export function applySaved(id: string, intoPlanId?: string) {
     const plan: Plan = { id: crypto.randomUUID(), name: saved.name, tasks: fresh, locked: false, createdAt: now };
     return { ...s, plans: [...s.plans, plan], activePlanId: plan.id };
   });
+}
+
+// ---------- checklists (Classic lists inside a plan) ----------
+
+/** Tick an item on a task's checklist. Ticking the last one finishes the task. */
+export function toggleChecklistItem(taskId: string, itemId: string) {
+  let finished = false;
+  updatePlan((p) => {
+    const task = p.tasks.find((t) => t.id === taskId);
+    if (!task?.checklist) return p;
+    const now = Date.now();
+    const checklist = task.checklist.map((i) =>
+      i.id === itemId ? { ...i, done: !i.done, doneAt: i.done ? undefined : now } : i,
+    );
+    finished = task.status === "active" && checklist.every((i) => i.done);
+    return { ...p, tasks: p.tasks.map((t) => (t.id === taskId ? { ...t, checklist } : t)) };
+  });
+  if (finished) completeTask(taskId);
+}
+
+/** Tick the next unticked item (the floating timer's one-tap button). */
+export function checkNextChecklistItem(taskId: string) {
+  const plan = activePlan(getSnapshot());
+  const next = plan.tasks.find((t) => t.id === taskId)?.checklist?.find((i) => !i.done);
+  if (next) toggleChecklistItem(taskId, next.id);
+}
+
+/**
+ * Drop a Classic list into a plan: it becomes one task (the list's name, its time limit,
+ * medium priority) with the list's unticked items as a checklist. It's a copy — the
+ * Classic list itself stays as it is.
+ */
+export function addClassicToPlan(classicId: string, intoPlanId?: string) {
+  update((s) => {
+    const list = s.classics.find((c) => c.id === classicId);
+    const items = list?.items.filter((i) => !i.done) ?? [];
+    if (!list || items.length === 0) return s;
+    const now = Date.now();
+    const task: Task = {
+      id: crypto.randomUUID(),
+      action: list.name,
+      priority: 2,
+      minutes: list.minutes || DEFAULT_CLASSIC_MINUTES,
+      status: "todo",
+      createdAt: now,
+      checklist: items.map((i) => ({ id: crypto.randomUUID(), text: i.text, done: false })),
+    };
+    // no plan given (dropped on "+ New plan") → it opens as a new plan tab
+    const target = intoPlanId ? s.plans.find((p) => p.id === intoPlanId && !p.locked) : undefined;
+    if (target) {
+      return {
+        ...s,
+        activePlanId: target.id,
+        plans: s.plans.map((p) => (p.id === target.id ? { ...p, tasks: [...p.tasks, task] } : p)),
+      };
+    }
+    const plan: Plan = { id: crypto.randomUUID(), name: list.name, tasks: [task], locked: false, createdAt: now };
+    return { ...s, plans: [...s.plans, plan], activePlanId: plan.id };
+  });
+}
+
+// ---------- Classic lists ----------
+
+function updateClassic(fn: (c: ClassicList) => ClassicList, id?: string) {
+  update((s) => {
+    const cid = id ?? s.activeClassicId;
+    const list = s.classics.find((c) => c.id === cid);
+    if (!list) return s;
+    const next = fn(list);
+    if (next === list) return s;
+    return { ...s, classics: s.classics.map((c) => (c.id === cid ? next : c)) };
+  });
+}
+
+export function activeClassic(s: JodoState): ClassicList {
+  return s.classics.find((c) => c.id === s.activeClassicId) ?? s.classics[0];
+}
+
+/** draft = still writing it · striking = clock running · done = every item ticked */
+export function classicStatus(c: ClassicList): "draft" | "striking" | "done" {
+  if (c.startedAt !== undefined && c.finishedAt === undefined) return "striking";
+  if (c.items.length > 0 && c.items.every((i) => i.done)) return "done";
+  return "draft";
+}
+
+export function addClassic(name = "New list"): string {
+  const list: ClassicList = { id: crypto.randomUUID(), name, items: [], minutes: 0, createdAt: Date.now() };
+  update((s) => ({ ...s, classics: [...s.classics, list], activeClassicId: list.id }));
+  return list.id;
+}
+
+export function setActiveClassic(id: string) {
+  update((s) => (s.activeClassicId === id ? s : { ...s, activeClassicId: id }));
+}
+
+export function renameClassic(id: string, name: string) {
+  const clean = name.trim() || "Untitled";
+  updateClassic((c) => (c.name === clean ? c : { ...c, name: clean }), id);
+}
+
+export function deleteClassic(id: string) {
+  update((s) => {
+    if (s.classics.length <= 1) return s;
+    const classics = s.classics.filter((c) => c.id !== id);
+    return { ...s, classics, activeClassicId: s.activeClassicId === id ? classics[0].id : s.activeClassicId };
+  });
+}
+
+export function addClassicItem(text: string, listId?: string) {
+  const clean = text.trim();
+  if (!clean) return;
+  updateClassic(
+    (c) => ({
+      ...c,
+      // adding to a finished list puts it back in play
+      finishedAt: undefined,
+      items: [...c.items, { id: crypto.randomUUID(), text: clean, done: false }],
+    }),
+    listId,
+  );
+}
+
+export function editClassicItem(itemId: string, text: string, listId?: string) {
+  const clean = text.trim();
+  if (!clean) return;
+  updateClassic((c) => ({ ...c, items: c.items.map((i) => (i.id === itemId ? { ...i, text: clean } : i)) }), listId);
+}
+
+export function deleteClassicItem(itemId: string, listId?: string) {
+  updateClassic((c) => ({ ...c, items: c.items.filter((i) => i.id !== itemId) }), listId);
+}
+
+/** Tick / untick. While striking, ticking the last item finishes the list. */
+export function toggleClassicItem(itemId: string, listId?: string) {
+  updateClassic((c) => {
+    const now = Date.now();
+    const items = c.items.map((i) => (i.id === itemId ? { ...i, done: !i.done, doneAt: i.done ? undefined : now } : i));
+    const striking = classicStatus(c) === "striking";
+    if (striking && items.every((i) => i.done)) {
+      return { ...c, items, finishedAt: now, pausedMs: pausedTotal(c, now), pause: undefined };
+    }
+    return { ...c, items };
+  }, listId);
+}
+
+/** Tick the next unticked item (the floating timer's one-tap button). */
+export function checkNextClassicItem(listId?: string) {
+  const s = getSnapshot();
+  const list = s.classics.find((c) => c.id === (listId ?? s.activeClassicId));
+  const next = list?.items.find((i) => !i.done);
+  if (list && next) toggleClassicItem(next.id, list.id);
+}
+
+export function setClassicMinutes(minutes: number, listId?: string) {
+  const m = Math.max(0, Math.min(24 * 60, Math.round(minutes) || 0));
+  updateClassic((c) => (c.minutes === m ? c : { ...c, minutes: m }), listId);
+}
+
+/** Start the clock on the whole list. */
+export function startClassic(listId?: string) {
+  updateClassic((c) => {
+    if (classicStatus(c) === "striking" || !c.items.some((i) => !i.done)) return c;
+    return {
+      ...c,
+      minutes: c.minutes || DEFAULT_CLASSIC_MINUTES,
+      startedAt: Date.now(),
+      pausedMs: 0,
+      pause: undefined,
+      finishedAt: undefined,
+    };
+  }, listId);
+}
+
+/** Stop striking without finishing (ticked items stay ticked). */
+export function stopClassic(listId?: string) {
+  updateClassic(
+    (c) => ({ ...c, startedAt: undefined, pausedMs: undefined, pause: undefined, finishedAt: undefined }),
+    listId,
+  );
+}
+
+/** Untick everything so a routine list can be run again. */
+export function resetClassic(listId?: string) {
+  updateClassic(
+    (c) => ({
+      ...c,
+      items: c.items.map((i) => ({ ...i, done: false, doneAt: undefined })),
+      startedAt: undefined,
+      pausedMs: undefined,
+      pause: undefined,
+      finishedAt: undefined,
+    }),
+    listId,
+  );
+}
+
+export function pauseClassic(minutes: number, listId?: string) {
+  const now = Date.now();
+  updateClassic(
+    (c) =>
+      c.pause || classicStatus(c) !== "striking"
+        ? c
+        : { ...c, pause: { startedAt: now, until: now + Math.max(1, minutes) * 60_000 } },
+    listId,
+  );
+}
+
+export function resumeClassic(listId?: string) {
+  updateClassic((c) => (c.pause ? { ...c, pausedMs: pausedTotal(c, Date.now()), pause: undefined } : c), listId);
+}
+
+/** Break time so far, including a break still running. */
+function pausedTotal(c: ClassicList, now: number) {
+  let ms = c.pausedMs ?? 0;
+  if (c.pause) ms += Math.max(0, Math.min(now, c.pause.until) - c.pause.startedAt);
+  return ms;
+}
+
+/** Seconds left on the whole list (negative once over time). */
+export function classicSecondsLeft(c: ClassicList, now: number) {
+  if (c.startedAt === undefined) return c.minutes * 60;
+  const end = c.finishedAt ?? now;
+  const elapsed = Math.max(0, end - c.startedAt - pausedTotal(c, end));
+  return Math.round(c.minutes * 60 - elapsed / 1000);
+}
+
+/** How long a finished list took, in whole minutes (breaks not counted). */
+export function classicTookMinutes(c: ClassicList) {
+  if (c.startedAt === undefined || c.finishedAt === undefined) return 0;
+  return Math.max(1, Math.round((c.finishedAt - c.startedAt - (c.pausedMs ?? 0)) / 60000));
 }
 
 // ---------- settings ----------
@@ -576,6 +900,14 @@ export function secondsLeft(task: Task, now: number, pause?: Pause) {
   }
   const elapsed = Math.max(0, now - started - paused);
   return Math.round(task.minutes * 60 - elapsed / 1000);
+}
+
+/** 90 → "1h 30m", 45 → "45m" */
+export function formatMinutes(m: number) {
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h}h ${r}m` : `${h}h`;
 }
 
 export function formatClock(totalSeconds: number) {

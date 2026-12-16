@@ -7,6 +7,9 @@ import SideTitle from "../components/SideTitle";
 import StrikeTrain from "../components/StrikeTrain";
 import TransitionLink from "../components/TransitionLink";
 import { useFloat } from "../components/FloatingTimer";
+import { BreakPicker, BreakTimer } from "../components/Breaks";
+import { FloatIcon, PauseIcon } from "../components/Icons";
+import { useAlarm } from "../lib/useAlarm";
 import {
   DECIDE_SECONDS,
   FLASH_AFTER_SECONDS,
@@ -20,6 +23,7 @@ import {
   planSeed,
   shuffleTasks,
   strikeQueue,
+  toggleChecklistItem,
   clearCompleted,
   completeTask,
   formatClock,
@@ -31,50 +35,10 @@ import {
   setVisibleCount,
   startTask,
   useJodo,
-  type Pause,
   type Task,
 } from "../lib/jodo";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
-
-const BREAK_OPTIONS = [2, 5, 10, 15];
-
-// ---------- alarm ----------
-
-/** Browsers only allow sound after a user gesture, so we unlock on Start / Pause clicks. */
-function useAlarm() {
-  const ctxRef = useRef<AudioContext | null>(null);
-
-  function unlock() {
-    try {
-      if (!ctxRef.current) ctxRef.current = new AudioContext();
-      if (ctxRef.current.state === "suspended") void ctxRef.current.resume();
-    } catch {
-      /* no audio support */
-    }
-  }
-
-  function ring() {
-    const ctx = ctxRef.current;
-    if (!ctx) return;
-    const t0 = ctx.currentTime;
-    for (let i = 0; i < 6; i++) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "square";
-      osc.frequency.value = i % 2 === 0 ? 880 : 660;
-      const start = t0 + i * 0.3;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.26);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.28);
-    }
-  }
-
-  return { unlock, ring };
-}
 
 // ---------- page ----------
 
@@ -282,6 +246,7 @@ export default function Strike() {
                         </div>
                         <span className="font-mono text-3xl font-extrabold tabular-nums">{formatClock(s)}</span>
                       </div>
+                      {t.checklist && <TaskChecklist task={t} tone="red" />}
                       <DoneButton task={t} className="bg-white text-red-700 hover:bg-red-50" />
                     </li>
                   );
@@ -303,6 +268,7 @@ export default function Strike() {
                       <p className="font-semibold text-lg break-words min-w-0">{t.action}</p>
                       <span className="font-mono text-3xl font-bold tabular-nums">{formatClock(left(t))}</span>
                     </div>
+                    {t.checklist && <TaskChecklist task={t} tone="dark" />}
                     <DoneButton task={t} className="bg-neutral-100 text-neutral-950 hover:bg-white" />
                   </li>
                 ))}
@@ -380,8 +346,15 @@ export default function Strike() {
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-lg break-words">{t.action}</p>
                       <p className="text-sm" style={{ color: PRIORITY_COLORS[t.priority].sub }}>
-                        {t.minutes} min timer · {PRIORITY_LABELS[t.priority]} priority
+                        {t.checklist
+                          ? `Classic list · ${t.checklist.length} ${t.checklist.length === 1 ? "item" : "items"} · ${t.minutes} min`
+                          : `${t.minutes} min timer · ${PRIORITY_LABELS[t.priority]} priority`}
                       </p>
+                      {t.checklist && (
+                        <p className="mt-1 truncate text-xs" style={{ color: PRIORITY_COLORS[t.priority].sub }}>
+                          {t.checklist.map((i) => i.text).join(" · ")}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -505,21 +478,46 @@ function ShuffleIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
   );
 }
 
-function FloatIcon({ className = "w-4 h-4" }: { className?: string }) {
+/** A Classic list running as a task: tick items in any order; the last tick finishes the task. */
+function TaskChecklist({ task, tone }: { task: Task; tone: "dark" | "red" }) {
+  const items = task.checklist ?? [];
+  const doneCount = items.filter((i) => i.done).length;
   return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" className={className}>
-      <rect x="1.5" y="2.5" width="13" height="10" rx="1.5" />
-      <rect x="8" y="7" width="5" height="4" rx="0.8" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function PauseIcon({ className = "w-4 h-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>
-      <rect x="3" y="2" width="3.5" height="12" rx="1" />
-      <rect x="9.5" y="2" width="3.5" height="12" rx="1" />
-    </svg>
+    <div className="mt-3">
+      <p className={`mb-2 text-xs font-semibold ${tone === "red" ? "text-red-100" : "text-neutral-400"}`}>
+        {doneCount} of {items.length} done · ticking the last one finishes it
+      </p>
+      <ul className="grid gap-1.5 sm:grid-cols-2">
+        {items.map((i) => (
+          <li key={i.id}>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={i.done}
+              onClick={() => toggleChecklistItem(task.id, i.id)}
+              className={`flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
+                tone === "red"
+                  ? i.done
+                    ? "border-white/20 bg-white/10 text-red-100"
+                    : "border-white/40 hover:bg-white/15"
+                  : i.done
+                    ? "border-green-800 bg-green-950 text-green-300"
+                    : "border-neutral-700 hover:border-green-500/70"
+              }`}
+            >
+              <span
+                className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-black ${
+                  i.done ? "border-green-500 bg-green-500 text-white" : tone === "red" ? "border-white/70" : "border-neutral-500"
+                }`}
+              >
+                {i.done ? "✓" : ""}
+              </span>
+              <span className={`min-w-0 flex-1 break-words ${i.done ? "line-through opacity-70" : "font-medium"}`}>{i.text}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -634,127 +632,3 @@ function BetweenTasks({
   );
 }
 
-/** "How long are you pausing for?" */
-function BreakPicker({
-  onPick,
-  onCancel,
-  cancelLabel = "Never mind, keep going",
-  note = "Your timers freeze. When the break runs out, you're back on.",
-}: {
-  onPick: (min: number) => void;
-  onCancel: () => void;
-  cancelLabel?: string;
-  note?: string;
-}) {
-  const [custom, setCustom] = useState("");
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-5">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onCancel} />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="break-title"
-        className="relative w-full max-w-sm rounded-2xl border border-neutral-700 bg-neutral-900 p-6"
-      >
-        <h3 id="break-title" className="text-xl font-extrabold">
-          How long are you pausing?
-        </h3>
-        <p className="mt-1 text-sm text-neutral-400">{note}</p>
-        <div className="mt-5 grid grid-cols-4 gap-2">
-          {BREAK_OPTIONS.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => onPick(m)}
-              className="rounded-xl border border-neutral-700 py-3 font-bold transition-colors hover:border-sky-400 hover:bg-sky-400 hover:text-neutral-950"
-            >
-              {m}
-              <span className="block text-[11px] font-medium opacity-70">min</span>
-            </button>
-          ))}
-        </div>
-        <form
-          className="mt-3 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const m = Number(custom);
-            if (m > 0) onPick(Math.min(m, 120));
-          }}
-        >
-          <input
-            type="number"
-            min={1}
-            max={120}
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            placeholder="Other (min)"
-            className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-sm focus:border-sky-400 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!(Number(custom) > 0)}
-            className="rounded-lg bg-sky-400 px-4 text-sm font-bold text-neutral-950 disabled:opacity-40"
-          >
-            Start break
-          </button>
-        </form>
-        <button type="button" onClick={onCancel} className="mt-4 w-full text-sm text-neutral-500 hover:text-neutral-300">
-          {cancelLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** Big PAUSED pop-up over a slightly darkened page, with the break's time left. */
-function BreakTimer({ pause, now, thenPick }: { pause: Pause; now: number; thenPick: boolean }) {
-  const total = Math.max(1, Math.round((pause.until - pause.startedAt) / 1000));
-  const remaining = Math.max(0, Math.round((pause.until - now) / 1000));
-  const frac = remaining / total;
-  const urgent = remaining <= 10;
-  const warning = remaining <= 30;
-  const color = urgent ? "#ef4444" : warning ? "#facc15" : "#7dd3fc";
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-5 backdrop-blur-[2px]">
-      <div
-        role="status"
-        aria-live="polite"
-        className="paused-pop w-full max-w-md rounded-3xl border-2 border-sky-400/50 bg-neutral-950/90 px-8 py-9 text-center shadow-[0_30px_80px_rgba(0,0,0,0.6)]"
-      >
-        <p className="paused-pulse text-6xl sm:text-7xl font-black tracking-[0.08em] text-sky-300">PAUSED</p>
-
-        <p
-          className={`mt-5 font-mono text-6xl font-extrabold tabular-nums ${urgent ? "animate-pulse" : ""}`}
-          style={{ color }}
-        >
-          {formatClock(remaining)}
-        </p>
-        <p className="mt-1 text-sm font-semibold uppercase tracking-[0.25em] text-neutral-400">left on your break</p>
-
-        <div className="mt-6 h-2 overflow-hidden rounded-full bg-neutral-800">
-          <div
-            className="h-full rounded-full"
-            style={{ width: `${frac * 100}%`, background: color, transition: "width 1s linear, background 0.3s" }}
-          />
-        </div>
-
-        <p className="mt-5 text-neutral-300">
-          {urgent ? "Almost time. Get ready." : warning ? "Wrap it up — break's nearly over." : "Breathe. Water. Stretch. The clock is running."}
-        </p>
-        {thenPick && (
-          <p className="mt-3 text-sm text-neutral-400">
-            When it ends you&apos;ll pick your next task — you get {DECIDE_SECONDS / 60} minute before one is picked for you.
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => resumePlan()}
-          className="mt-6 rounded-xl bg-[#F2E9DC] px-6 py-3 font-bold text-neutral-950 transition-colors hover:bg-white"
-        >
-          {thenPick ? "I'm back — pick my next task" : "I'm back — resume now"}
-        </button>
-      </div>
-    </div>
-  );
-}

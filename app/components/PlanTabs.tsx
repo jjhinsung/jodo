@@ -6,6 +6,8 @@ import ConfirmButton from "./ConfirmButton";
 
 /** Drag-and-drop type for a saved plan card being dragged onto the plans list. */
 export const SAVED_DRAG_TYPE = "application/x-jodo-saved";
+/** Drag-and-drop type for a Classic list being dragged into a plan. */
+export const CLASSIC_DRAG_TYPE = "application/x-jodo-classic";
 
 const THEMES = {
   brown: {
@@ -62,6 +64,15 @@ export function LockIcon({
   );
 }
 
+export function ListIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true" className={className}>
+      <path d="M5.5 4h8M5.5 8h8M5.5 12h8" />
+      <path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01" strokeWidth="2.6" />
+    </svg>
+  );
+}
+
 export function BookmarkIcon({
   className = "w-3.5 h-3.5",
 }: {
@@ -90,6 +101,10 @@ type Props = {
   saved?: { count: number; open: boolean; onToggle: () => void };
   /** A saved plan was dropped: onto an unlocked plan (planId) or anywhere else on the list (new plan). */
   onDropSaved?: (savedId: string, planId?: string) => void;
+  /** A Classic list was dropped: onto an unlocked plan (planId) or anywhere else on the list (new plan). */
+  onDropClassic?: (classicId: string, planId?: string) => void;
+  /** The "Classic lists" button: drag a Classic list into a plan */
+  classic?: { count: number; open: boolean; onToggle: () => void };
 };
 
 /** Every plan ("Clean the house", "Homework", …) — a vertical list in the sidebar, or a row on phones. */
@@ -101,6 +116,8 @@ export default function PlanTabs({
   onNew,
   saved,
   onDropSaved,
+  onDropClassic,
+  classic,
 }: Props) {
   const t = THEMES[theme];
   const col = layout === "column";
@@ -108,10 +125,11 @@ export default function PlanTabs({
   const [dragging, setDragging] = useState(false);
 
   const isSavedDrag = (e: React.DragEvent) =>
-    Boolean(onDropSaved) && e.dataTransfer.types.includes(SAVED_DRAG_TYPE);
+    (Boolean(onDropSaved) && e.dataTransfer.types.includes(SAVED_DRAG_TYPE)) ||
+    (Boolean(onDropClassic) && e.dataTransfer.types.includes(CLASSIC_DRAG_TYPE));
 
   const dropProps = (target: string, planId?: string) =>
-    onDropSaved
+    onDropSaved || onDropClassic
       ? {
           onDragOver: (e: React.DragEvent) => {
             if (!isSavedDrag(e)) return;
@@ -127,7 +145,11 @@ export default function PlanTabs({
             e.stopPropagation();
             setOver(null);
             setDragging(false);
-            onDropSaved(e.dataTransfer.getData(SAVED_DRAG_TYPE), planId);
+            if (e.dataTransfer.types.includes(CLASSIC_DRAG_TYPE)) {
+              onDropClassic?.(e.dataTransfer.getData(CLASSIC_DRAG_TYPE), planId);
+            } else {
+              onDropSaved?.(e.dataTransfer.getData(SAVED_DRAG_TYPE), planId);
+            }
           },
         }
       : {};
@@ -183,6 +205,23 @@ export default function PlanTabs({
             {saved.count}
           </span>
         ))}
+    </button>
+  );
+
+  const classicButton = classic && (
+    <button
+      type="button"
+      onClick={classic.onToggle}
+      aria-expanded={classic.open}
+      className={`shrink-0 flex items-center gap-1.5 border font-semibold transition-colors ${
+        col
+          ? `w-full rounded-lg px-3 py-2 text-sm ${classic.open ? t.colOn : t.colOff}`
+          : `rounded-full px-4 py-2 text-sm ${classic.open ? t.on : t.off}`
+      }`}
+    >
+      <ListIcon className="w-3.5 h-3.5" />
+      <span className={col ? "flex-1 text-left" : ""}>Classic lists</span>
+      {classic.count > 0 && col && <span className={`text-[11px] font-normal ${t.colCount}`}>{classic.count}</span>}
     </button>
   );
 
@@ -334,6 +373,7 @@ export default function PlanTabs({
           {items}
         </div>
         {savedButton}
+        {classicButton}
       </nav>
     );
   }
@@ -352,6 +392,7 @@ export default function PlanTabs({
         {newButton}
       </div>
       {savedButton}
+      {classicButton}
     </div>
   );
 }

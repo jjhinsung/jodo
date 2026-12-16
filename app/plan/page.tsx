@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Inter } from "next/font/google";
 import ConfirmButton from "../components/ConfirmButton";
 import PlanScenery from "../components/PlanScenery";
-import PlanTabs, { BookmarkIcon, LockIcon, SAVED_DRAG_TYPE } from "../components/PlanTabs";
+import PlanTabs, { BookmarkIcon, CLASSIC_DRAG_TYPE, ListIcon, LockIcon, SAVED_DRAG_TYPE } from "../components/PlanTabs";
 import SideTitle from "../components/SideTitle";
 import TransitionLink from "../components/TransitionLink";
 import {
@@ -15,10 +15,13 @@ import {
   TIMER_PRESETS,
   priorityStyle,
   activePlan,
+  addClassicToPlan,
   addPlan,
   addTask,
   applySaved,
   byImportance,
+  classicStatus,
+  formatMinutes,
   deletePlan,
   deleteSaved,
   deleteTask,
@@ -28,6 +31,7 @@ import {
   savePlan,
   updateTask,
   useJodo,
+  type ClassicList,
   type Plan,
   type SavedPlan,
   type Task,
@@ -48,6 +52,8 @@ export default function PlanPage() {
   const plan = activePlan(state);
   const [justCreated, setJustCreated] = useState<string | null>(null);
   const [savedOpen, setSavedOpen] = useState(false);
+  const [classicOpen, setClassicOpen] = useState(false);
+  const [dropHere, setDropHere] = useState(false); // a Classic list is being dragged over the task list
   const [justSaved, setJustSaved] = useState<string | null>(null); // plan id, for the "Saved ✓" flash
   const alreadySaved = state.saved.some((s) => s.name.trim().toLowerCase() === plan.name.trim().toLowerCase());
 
@@ -66,8 +72,44 @@ export default function PlanPage() {
     activeId: plan.id,
     theme: "brown" as const,
     onNew: () => setJustCreated(addPlan()),
-    saved: { count: state.saved.length, open: savedOpen, onToggle: () => setSavedOpen((o) => !o) },
+    saved: {
+      count: state.saved.length,
+      open: savedOpen,
+      onToggle: () => {
+        setSavedOpen((o) => !o);
+        setClassicOpen(false);
+      },
+    },
     onDropSaved: (id: string, planId?: string) => applySaved(id, planId),
+    classic: {
+      count: state.classics.length,
+      open: classicOpen,
+      onToggle: () => {
+        setClassicOpen((o) => !o);
+        setSavedOpen(false);
+      },
+    },
+    onDropClassic: (id: string, planId?: string) => addClassicToPlan(id, planId),
+  };
+
+  // drop a Classic list straight onto this plan's task list
+  const isClassicDrag = (e: React.DragEvent) => !plan.locked && e.dataTransfer.types.includes(CLASSIC_DRAG_TYPE);
+  const taskDropProps = {
+    onDragOver: (e: React.DragEvent) => {
+      if (!isClassicDrag(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setDropHere(true);
+    },
+    onDragLeave: (e: React.DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHere(false);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (!isClassicDrag(e)) return;
+      e.preventDefault();
+      setDropHere(false);
+      addClassicToPlan(e.dataTransfer.getData(CLASSIC_DRAG_TYPE), plan.id);
+    },
   };
 
   return (
@@ -83,6 +125,9 @@ export default function PlanPage() {
           </div>
 
           {savedOpen && <SavedPanel saved={state.saved} activePlan={plan} onClose={() => setSavedOpen(false)} />}
+          {classicOpen && (
+            <ClassicPanel lists={state.classics} activePlan={plan} onClose={() => setClassicOpen(false)} />
+          )}
 
           {/* Plan header: name + save / reset / delete */}
           <div data-dirt className="mt-6 flex flex-wrap items-center gap-3">
@@ -123,8 +168,19 @@ export default function PlanPage() {
 
           {plan.locked ? <LockedBanner plan={plan} /> : <QuickAdd />}
 
-          {/* Tasks */}
-          <div data-dirt className="mt-8 flex items-baseline justify-between">
+          {/* Tasks — also a drop zone for Classic lists */}
+          <div
+            {...taskDropProps}
+            className={`-mx-3 mt-5 rounded-2xl px-3 pb-3 pt-3 transition-colors ${
+              dropHere ? "bg-[#1E3A8A]/40 ring-2 ring-[#93C5FD]/70" : ""
+            }`}
+          >
+          {dropHere && (
+            <p className="mb-2 rounded-xl border-2 border-dashed border-[#93C5FD] px-4 py-3 text-center text-sm font-semibold text-white">
+              Drop to add this Classic list as one task
+            </p>
+          )}
+          <div data-dirt className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[#a88b72]">Tasks</h2>
             {open.length > 0 && (
               <span className="text-sm text-[#a88b72]">
@@ -153,6 +209,7 @@ export default function PlanPage() {
               ))}
             </ul>
           )}
+          </div>
         </main>
       </div>
 
@@ -510,6 +567,7 @@ function TaskRow({ task, locked }: { task: Task; locked: boolean }) {
       <li className={`${row} pl-4 pr-4`} style={priorityStyle(task.priority)} title={`${PRIORITY_LABELS[task.priority]} priority`}>
         <span className="flex-1 min-w-0 font-semibold break-words">
           {task.action}
+          {task.checklist && <Checklist task={task} />}
           {task.status === "active" && (
             <span className="ml-2 align-middle rounded-full bg-[#F2E9DC] text-[#2a1c14] text-[11px] font-semibold px-2 py-0.5">
               In progress
@@ -535,6 +593,7 @@ function TaskRow({ task, locked }: { task: Task; locked: boolean }) {
         className="flex-1 min-w-0 text-left font-semibold break-words"
       >
         {task.action}
+        {task.checklist && <Checklist task={task} />}
       </button>
 
       <label className="flex shrink-0 items-baseline gap-1 rounded-lg border border-black/15 bg-black/20 px-2 py-1 focus-within:border-current">
@@ -558,5 +617,108 @@ function TaskRow({ task, locked }: { task: Task; locked: boolean }) {
         ×
       </button>
     </li>
+  );
+}
+
+/** A Classic list inside a plan: its items as small chips under the task name. */
+function Checklist({ task }: { task: Task }) {
+  const items = task.checklist ?? [];
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-1 text-[11px] font-medium" style={{ color: PRIORITY_COLORS[task.priority].sub }}>
+      <ListIcon className="w-3 h-3" />
+      <span className="mr-0.5 font-semibold">Classic ·</span>
+      {items.map((i) => (
+        <span key={i.id} className={`rounded bg-black/20 px-1.5 py-px ${i.done ? "line-through opacity-60" : ""}`}>
+          {i.text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Classic lists you can drop into a plan: each becomes one task with its items as a checklist. */
+function ClassicPanel({ lists, activePlan, onClose }: { lists: ClassicList[]; activePlan: Plan; onClose: () => void }) {
+  return (
+    <section
+      aria-label="Classic lists"
+      className="mt-4 rounded-2xl border border-[#93C5FD]/30 bg-[#22170f]/95 p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.35)]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-bold">
+            <ListIcon className="w-4 h-4 text-[#93C5FD]" /> Classic lists
+          </h2>
+          <p className="mt-0.5 text-sm text-[#a88b72]">
+            Drag one onto this plan&apos;s tasks or a plan tab. It becomes one task you strike with its own checklist.
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close Classic lists" className="text-xl leading-none text-[#8a6e57] hover:text-[#F2E9DC]">
+          ×
+        </button>
+      </div>
+
+      <ul className="mt-4 space-y-2">
+        {lists.map((c) => {
+          const open = c.items.filter((i) => !i.done);
+          const usable = open.length > 0;
+          return (
+            <li
+              key={c.id}
+              draggable={usable}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(CLASSIC_DRAG_TYPE, c.id);
+                e.dataTransfer.setData("text/plain", c.name);
+                e.dataTransfer.effectAllowed = "copy";
+              }}
+              className={`group rounded-xl border border-[#5a4030] bg-[#3a281c] p-3 transition-colors ${
+                usable ? "cursor-grab active:cursor-grabbing hover:border-[#93C5FD]/60" : "opacity-60"
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span aria-hidden="true" className="select-none text-[#6b4d38] group-hover:text-[#93C5FD]">
+                  ⋮⋮
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{c.name}</p>
+                  <p className="text-xs text-[#a88b72]">
+                    {usable
+                      ? `${open.length} ${open.length === 1 ? "task" : "tasks"} · ${formatMinutes(c.minutes || 30)}`
+                      : classicStatus(c) === "done"
+                        ? "All done"
+                        : "Empty"}
+                  </p>
+                </div>
+                {usable && !activePlan.locked && (
+                  <button
+                    type="button"
+                    onClick={() => addClassicToPlan(c.id, activePlan.id)}
+                    title={`Add as one task to “${activePlan.name}”`}
+                    className={`${smallBtn} border-[#F2E9DC] bg-[#F2E9DC] text-[#2a1c14] hover:bg-white`}
+                  >
+                    Add to this plan
+                  </button>
+                )}
+              </div>
+              {open.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5 pl-7">
+                  {open.map((i) => (
+                    <span key={i.id} className="rounded-md border border-[#5a4030] px-2 py-0.5 text-[11px] font-semibold text-[#d9c4aa]">
+                      {i.text}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-[#8a6e57]">
+        Make or edit lists on the{" "}
+        <TransitionLink kind="warp" href="/classic" className="font-semibold text-[#d9c4aa] underline underline-offset-2 hover:text-white">
+          Classic
+        </TransitionLink>{" "}
+        page. Adding copies the list, so the original stays as it is.
+      </p>
+    </section>
   );
 }

@@ -1,0 +1,340 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Inter } from "next/font/google";
+import { BreakPicker, BreakTimer } from "../../components/Breaks";
+import ClassicTabs from "../../components/ClassicTabs";
+import ConfirmButton from "../../components/ConfirmButton";
+import { useFloat } from "../../components/FloatingTimer";
+import { FloatIcon, PauseIcon } from "../../components/Icons";
+import SideTitle from "../../components/SideTitle";
+import TransitionLink from "../../components/TransitionLink";
+import { useJodoTransition } from "../../components/TransitionProvider";
+import {
+  CLASSIC_PRESETS,
+  activeClassic,
+  addClassic,
+  addClassicItem,
+  classicSecondsLeft,
+  classicStatus,
+  classicTookMinutes,
+  formatClock,
+  formatMinutes,
+  pauseClassic,
+  resetClassic,
+  resumeClassic,
+  setClassicMinutes,
+  startClassic,
+  stopClassic,
+  toggleClassicItem,
+  useJodo,
+} from "../../lib/jodo";
+import { useAlarm } from "../../lib/useAlarm";
+
+const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
+
+/** Strike a Classic list: one clock for the whole list, tick things off in any order. */
+export default function ClassicStrike() {
+  const state = useJodo();
+  const list = activeClassic(state);
+  const float = useFloat();
+  const now = float.now;
+  const alarm = useAlarm();
+  const rung = useRef(new Set<string>());
+  const { go } = useJodoTransition();
+  const [askBreak, setAskBreak] = useState<string | null>(null); // the strike it was opened for
+  const [extra, setExtra] = useState("");
+
+  const status = classicStatus(list);
+  const striking = status === "striking";
+  const open = list.items.filter((i) => !i.done);
+  const done = list.items.filter((i) => i.done);
+  const pause = striking ? list.pause : undefined;
+  const left = classicSecondsLeft(list, now);
+  const over = striking && left < 0;
+  const strikeKey = `${list.id}:${list.startedAt ?? 0}`;
+  const choosingBreak = askBreak === strikeKey && striking && !pause;
+
+  // ring once when the list's time runs out
+  useEffect(() => {
+    if (striking && !pause && left <= 0 && left > -5 && !rung.current.has(strikeKey)) {
+      rung.current.add(strikeKey);
+      alarm.ring();
+    }
+  });
+
+  // the break is over: ring and get back to it
+  useEffect(() => {
+    if (pause && now >= pause.until) {
+      if (now - pause.until < 5000) alarm.ring();
+      resumeClassic(list.id);
+    }
+  });
+
+  function start() {
+    alarm.unlock();
+    startClassic(list.id);
+  }
+
+  function addExtra(e: React.FormEvent) {
+    e.preventDefault();
+    if (!extra.trim()) return;
+    addClassicItem(extra, list.id);
+    setExtra("");
+  }
+
+  const total = list.minutes * 60;
+  const frac = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0;
+
+  return (
+    <div className={`${inter.className} flex min-h-screen bg-neutral-950 text-neutral-100`}>
+      <SideTitle word="STRIKE" />
+
+      <div className="flex-1 min-w-0 pt-10 pb-32">
+        <main className="px-5 sm:px-10 max-w-2xl mx-auto space-y-6">
+          <div className="lg:hidden">
+            <ClassicTabs lists={state.classics} activeId={list.id} theme="black" layout="row" />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-[10rem] flex-1">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#93C5FD]">Classic</p>
+              <h2 className="truncate text-3xl font-extrabold tracking-tight">{list.name}</h2>
+            </div>
+            {float.mode && (
+              <button
+                type="button"
+                onClick={() => {
+                  alarm.unlock();
+                  float.toggle();
+                }}
+                aria-pressed={float.open}
+                className={`flex shrink-0 items-center gap-2 rounded-xl border-2 px-4 py-2 text-sm font-bold transition-colors ${
+                  float.open
+                    ? "border-[#3B82F6] bg-[#3B82F6] text-white hover:bg-[#2563EB]"
+                    : "border-neutral-600 text-neutral-200 hover:border-neutral-400"
+                }`}
+              >
+                <FloatIcon /> {float.open ? "Floating" : "Float timer"}
+              </button>
+            )}
+            {striking && !pause && (
+              <button
+                type="button"
+                onClick={() => {
+                  alarm.unlock();
+                  setAskBreak(strikeKey);
+                }}
+                className="flex shrink-0 items-center gap-2 rounded-xl border-2 border-sky-400/70 px-4 py-2 text-sm font-bold text-sky-300 transition-colors hover:bg-sky-400 hover:text-neutral-950"
+              >
+                <PauseIcon /> Pause
+              </button>
+            )}
+          </div>
+
+          {/* ---- not started yet ---- */}
+          {status !== "striking" && open.length > 0 && (
+            <section className="rounded-2xl border border-neutral-800 bg-neutral-900 p-6">
+              <p className="text-lg font-bold">
+                {open.length} {open.length === 1 ? "task" : "tasks"}, one clock.
+              </p>
+              <p className="mt-1 text-sm text-neutral-400">How long for the whole list? Do them in any order.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {CLASSIC_PRESETS.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setClassicMinutes(m, list.id)}
+                    className={`h-10 min-w-12 rounded-lg border px-3 text-sm font-semibold transition-colors ${
+                      list.minutes === m
+                        ? "border-neutral-100 bg-neutral-100 text-neutral-950"
+                        : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
+                    }`}
+                  >
+                    {formatMinutes(m)}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={start}
+                className="mt-5 w-full rounded-xl bg-[#3B82F6] py-3.5 font-extrabold text-white transition hover:brightness-110"
+              >
+                Start the clock — {formatMinutes(list.minutes || 30)}
+              </button>
+            </section>
+          )}
+
+          {/* ---- the clock for the whole list ---- */}
+          {striking && (
+            <section
+              className={`rounded-2xl border-2 px-6 py-6 text-center transition-colors ${
+                over ? "border-red-500 bg-red-600 text-white" : "border-[#3B82F6]/50 bg-[#1E3A8A]/30"
+              }`}
+            >
+              <p className={`text-xs font-bold uppercase tracking-[0.25em] ${over ? "text-red-100" : "text-[#93C5FD]"}`}>
+                {over ? "Over time — keep going" : pause ? "Paused" : "Left for the whole list"}
+              </p>
+              <p className="mt-2 font-mono text-6xl sm:text-7xl font-extrabold tabular-nums">{formatClock(left)}</p>
+              {!over && (
+                <div className="mx-auto mt-4 h-2 max-w-md overflow-hidden rounded-full bg-neutral-800">
+                  <div
+                    className="h-full rounded-full bg-[#3B82F6]"
+                    style={{ width: `${frac * 100}%`, transition: "width 1s linear" }}
+                  />
+                </div>
+              )}
+              <p className={`mt-3 text-sm ${over ? "text-red-100" : "text-neutral-300"}`}>
+                <span className="font-bold">
+                  {done.length} of {list.items.length}
+                </span>{" "}
+                done · {formatMinutes(list.minutes)} for the whole list
+              </p>
+            </section>
+          )}
+
+          {/* ---- the list ---- */}
+          {open.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-[#93C5FD]">
+                To do · {open.length}
+              </h2>
+              <ul className="space-y-2">
+                {open.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={false}
+                      onClick={() => toggleClassicItem(item.id, list.id)}
+                      className="group flex w-full items-center gap-4 rounded-xl border-2 border-neutral-800 bg-neutral-900 px-5 py-4 text-left transition-colors hover:border-green-500/70"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 border-neutral-500 text-sm font-black text-transparent transition-colors group-hover:border-green-500 group-hover:text-green-500">
+                        ✓
+                      </span>
+                      <span className="min-w-0 flex-1 text-lg font-semibold break-words">{item.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {striking && (
+                <form onSubmit={addExtra} className="mt-3 flex gap-2">
+                  <input
+                    value={extra}
+                    onChange={(e) => setExtra(e.target.value)}
+                    placeholder="Something came up? Type it, Enter ↵"
+                    aria-label="Add a task to this list"
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-2.5 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
+                  />
+                </form>
+              )}
+            </section>
+          )}
+
+          {/* ---- finished ---- */}
+          {list.items.length > 0 && open.length === 0 && (
+            <section className="rounded-2xl border border-green-800 bg-green-950 px-6 py-7 text-center">
+              <p className="text-sm font-bold uppercase tracking-[0.25em] text-green-400">✓ List cleared</p>
+              {list.finishedAt !== undefined && list.minutes > 0 && (
+                <p className="mt-2 text-2xl font-extrabold text-green-100">
+                  {classicTookMinutes(list)} min
+                  <span className="text-base font-semibold text-green-300">
+                    {" "}
+                    {classicTookMinutes(list) <= list.minutes
+                      ? `· ${list.minutes - classicTookMinutes(list)} min to spare`
+                      : `· ${classicTookMinutes(list) - list.minutes} min over`}
+                  </span>
+                </p>
+              )}
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => resetClassic(list.id)}
+                  className="rounded-lg bg-green-200 px-4 py-2 text-sm font-bold text-green-950 hover:bg-white"
+                >
+                  Run it again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addClassic();
+                    go("/classic", "warp");
+                  }}
+                  className="rounded-lg border border-green-700 px-4 py-2 text-sm font-bold text-green-200 hover:border-green-400"
+                >
+                  New list
+                </button>
+              </div>
+            </section>
+          )}
+
+          {list.items.length === 0 && (
+            <div className="rounded-xl border border-dashed border-neutral-700 px-5 py-10 text-center text-neutral-400">
+              <p>This list is empty.</p>
+              <TransitionLink kind="warp" href="/classic" className="mt-3 inline-block font-semibold text-white underline underline-offset-4">
+                List some tasks first
+              </TransitionLink>
+            </div>
+          )}
+
+          {done.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-green-500">Done · {done.length}</h2>
+              <ul className="space-y-2">
+                {done.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-green-800 bg-green-900 px-5 py-3 text-green-100"
+                  >
+                    <span className="min-w-0 break-words line-through decoration-green-400/60">{item.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => toggleClassicItem(item.id, list.id)}
+                      className="shrink-0 text-xs text-green-300/80 transition-colors hover:text-white"
+                    >
+                      Undo
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <div className="flex items-center justify-center gap-5 text-sm">
+            <TransitionLink kind="warp" href="/classic" className="text-neutral-500 transition-colors hover:text-neutral-300">
+              ← Back to Classic
+            </TransitionLink>
+            {striking && (
+              <ConfirmButton
+                label="End strike"
+                confirmLabel="Tap again to stop the clock"
+                onConfirm={() => stopClassic(list.id)}
+                className="text-neutral-500 transition-colors hover:text-red-300"
+                armedClassName="!text-red-300 font-semibold"
+              />
+            )}
+          </div>
+        </main>
+      </div>
+
+      <aside className="hidden lg:block w-60 xl:w-64 shrink-0">
+        <div className="sticky top-0 h-screen pl-2 pr-5 pt-10 pb-10">
+          <ClassicTabs lists={state.classics} activeId={list.id} theme="black" layout="column" />
+        </div>
+      </aside>
+
+      {choosingBreak && (
+        <BreakPicker
+          onPick={(m) => {
+            pauseClassic(m, list.id);
+            setAskBreak(null);
+          }}
+          onCancel={() => setAskBreak(null)}
+          note="The list's clock freezes. When the break runs out, you're back on."
+        />
+      )}
+      {pause && <BreakTimer pause={pause} now={now} thenPick={false} onResume={() => resumeClassic(list.id)} />}
+    </div>
+  );
+}
