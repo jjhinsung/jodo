@@ -81,6 +81,8 @@ export type Plan = {
 /** A reusable plan ("Morning routine") you can drop back in any day. */
 export type SavedTask = { action: string; priority: number; minutes: number; checklist?: string[] };
 export type SavedPlan = { id: string; name: string; tasks: SavedTask[]; createdAt: number };
+/** A reusable Classic list ("Weekly errands") you can bring back any day. */
+export type SavedClassic = { id: string; name: string; items: string[]; minutes: number; noTimer?: boolean; createdAt: number };
 
 export type JodoState = {
   plans: Plan[];
@@ -91,6 +93,7 @@ export type JodoState = {
   classics: ClassicList[];
   activeClassicId: string;
   pending: PendingItem[];
+  savedClassics: SavedClassic[];
 };
 
 /** After finishing a task (or a break) you get this long to pick — otherwise a random task starts. */
@@ -137,6 +140,7 @@ const EMPTY: JodoState = {
   classics: [DEFAULT_CLASSIC],
   activeClassicId: DEFAULT_CLASSIC.id,
   pending: [],
+  savedClassics: [],
 };
 
 // ---------- parsing / migration ----------
@@ -264,6 +268,20 @@ function normalizeSaved(raw: unknown): SavedPlan | null {
   };
 }
 
+function normalizeSavedClassic(raw: unknown): SavedClassic | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Record<string, unknown>;
+  if (typeof s.id !== "string") return null;
+  return {
+    id: s.id,
+    name: typeof s.name === "string" && s.name.trim() ? s.name : "Untitled",
+    items: (Array.isArray(s.items) ? s.items : []).filter((t): t is string => typeof t === "string" && t.trim() !== ""),
+    minutes: Math.max(0, Math.round(Number(s.minutes)) || 0),
+    noTimer: s.noTimer ? true : undefined,
+    createdAt: Number(s.createdAt) || 0,
+  };
+}
+
 function settings(data: Record<string, unknown> | null) {
   const count = Number(data?.visibleCount);
   const parsed = Array.isArray(data?.classics)
@@ -277,6 +295,9 @@ function settings(data: Record<string, unknown> | null) {
     classics,
     activeClassicId,
     pending: normalizePending(data?.pending),
+    savedClassics: Array.isArray(data?.savedClassics)
+      ? data.savedClassics.map(normalizeSavedClassic).filter((x: SavedClassic | null): x is SavedClassic => x !== null)
+      : [],
     visibleCount: count >= 1 ? Math.min(3, Math.round(count)) : 3,
     multitask: Boolean(data?.multitask),
     saved: Array.isArray(data?.saved)
@@ -791,6 +812,59 @@ export function toggleClassicItem(itemId: string, listId?: string) {
     }
     return { ...c, items };
   }, listId);
+}
+
+// ---------- saved Classic lists (reusable errands) ----------
+
+/** Save a Classic list's tasks and time for reuse. Saving again under the same name replaces the old copy. */
+export function saveClassic(listId: string) {
+  update((s) => {
+    const list = s.classics.find((c) => c.id === listId);
+    if (!list || list.items.length === 0) return s;
+    const items = list.items.map((i) => i.text);
+    const copy = { name: list.name, items, minutes: list.minutes, noTimer: list.noTimer || undefined };
+    const key = list.name.trim().toLowerCase();
+    const same = s.savedClassics.find((x) => x.name.trim().toLowerCase() === key);
+    if (same) {
+      return { ...s, savedClassics: s.savedClassics.map((x) => (x.id === same.id ? { ...x, ...copy } : x)) };
+    }
+    return { ...s, savedClassics: [...s.savedClassics, { id: crypto.randomUUID(), ...copy, createdAt: Date.now() }] };
+  });
+}
+
+export function deleteSavedClassic(id: string) {
+  update((s) => ({ ...s, savedClassics: s.savedClassics.filter((x) => x.id !== id) }));
+}
+
+/**
+ * Bring a saved Classic list back. With `intoListId` (a list you aren't striking) its tasks are
+ * added there; otherwise it opens as a fresh list with its time limit.
+ */
+export function applySavedClassic(id: string, intoListId?: string) {
+  update((s) => {
+    const saved = s.savedClassics.find((x) => x.id === id);
+    if (!saved) return s;
+    const fresh = saved.items.map((text): ClassicItem => ({ id: crypto.randomUUID(), text, done: false }));
+    const target = intoListId ? s.classics.find((c) => c.id === intoListId) : undefined;
+    if (target && classicStatus(target) !== "striking") {
+      return {
+        ...s,
+        activeClassicId: target.id,
+        classics: s.classics.map((c) =>
+          c.id === target.id ? { ...c, items: [...c.items, ...fresh] } : c,
+        ),
+      };
+    }
+    const list: ClassicList = {
+      id: crypto.randomUUID(),
+      name: saved.name,
+      items: fresh,
+      minutes: saved.minutes,
+      noTimer: saved.noTimer,
+      createdAt: Date.now(),
+    };
+    return { ...s, classics: [...s.classics, list], activeClassicId: list.id };
+  });
 }
 
 // ---------- Pending: Classic tasks carried over to another day ----------

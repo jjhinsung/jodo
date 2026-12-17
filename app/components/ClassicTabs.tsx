@@ -1,7 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { classicStatus, deleteClassic, setActiveClassic, type ClassicList } from "../lib/jodo";
 import ConfirmButton from "./ConfirmButton";
+import { BookmarkIcon } from "./PlanTabs";
+
+/** Drag-and-drop type for a saved Classic list being dragged onto a list. */
+export const SAVED_CLASSIC_DRAG_TYPE = "application/x-jodo-saved-classic";
 
 const THEMES = {
   brown: {
@@ -15,6 +20,7 @@ const THEMES = {
     colOff: "bg-transparent border-transparent text-[#d9c4aa] hover:bg-[#3a281c]/50 hover:text-[#F2E9DC]",
     colCount: "text-[#a88b72]",
     colSub: "text-[#8a6e57]",
+    drop: "!border-[#93C5FD] !bg-[#1E3A8A]/60 !text-white",
   },
   black: {
     on: "bg-[#F2E9DC] text-neutral-950 border-[#F2E9DC]",
@@ -27,6 +33,7 @@ const THEMES = {
     colOff: "bg-transparent border-transparent text-neutral-400 hover:bg-white/[0.04] hover:text-neutral-200",
     colCount: "text-neutral-500",
     colSub: "text-neutral-600",
+    drop: "!border-[#93C5FD] !bg-[#1E3A8A]/60 !text-white",
   },
 };
 
@@ -36,12 +43,38 @@ type Props = {
   theme: keyof typeof THEMES;
   layout?: "row" | "column";
   onNew?: () => void;
+  /** The "Saved lists" button. */
+  saved?: { count: number; open: boolean; onToggle: () => void };
+  /** A saved list was dropped: onto a list (listId) to add its tasks, or onto "+ New list". */
+  onDropSaved?: (savedId: string, listId?: string) => void;
 };
 
 /** Every Classic list — the same sidebar as Plans: striking lists on top (blue), finished ones last (green). */
-export default function ClassicTabs({ lists, activeId, theme, layout = "row", onNew }: Props) {
+export default function ClassicTabs({ lists, activeId, theme, layout = "row", onNew, saved, onDropSaved }: Props) {
   const t = THEMES[theme];
   const col = layout === "column";
+  const [over, setOver] = useState<string | null>(null); // list id, "new", or null
+
+  const dropProps = (target: string, listId?: string) =>
+    onDropSaved
+      ? {
+          onDragOver: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(SAVED_CLASSIC_DRAG_TYPE)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.dataTransfer.dropEffect = "copy";
+            setOver(target);
+          },
+          onDragLeave: () => setOver((o) => (o === target ? null : o)),
+          onDrop: (e: React.DragEvent) => {
+            if (!e.dataTransfer.types.includes(SAVED_CLASSIC_DRAG_TYPE)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setOver(null);
+            onDropSaved(e.dataTransfer.getData(SAVED_CLASSIC_DRAG_TYPE), listId);
+          },
+        }
+      : {};
 
   const rank = (c: ClassicList) => {
     const st = classicStatus(c);
@@ -53,13 +86,38 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
     <button
       type="button"
       onClick={onNew}
+      {...dropProps("new")}
       className={`shrink-0 font-semibold transition-all ${
         col
           ? `w-full rounded-lg border border-transparent px-3 py-2 text-left text-sm ${t.colOff}`
           : `rounded-full border border-dashed px-4 py-2 text-sm ${t.add}`
+      } ${over === "new" ? t.drop : ""}`}
+    >
+      {over === "new" ? "Drop for a new list" : "+ New list"}
+    </button>
+  );
+
+  const savedButton = saved && (
+    <button
+      type="button"
+      onClick={saved.onToggle}
+      aria-expanded={saved.open}
+      className={`shrink-0 flex items-center gap-1.5 border font-semibold transition-colors ${
+        col
+          ? `w-full rounded-lg px-3 py-2 text-sm ${saved.open ? t.colOn : t.colOff}`
+          : `rounded-full px-4 py-2 text-sm ${saved.open ? t.on : t.off}`
       }`}
     >
-      + New list
+      <BookmarkIcon className="w-3.5 h-3.5" />
+      <span className={col ? "flex-1 text-left" : ""}>Saved lists</span>
+      {saved.count > 0 &&
+        (col ? (
+          <span className={`text-[11px] font-normal ${t.colCount}`}>{saved.count}</span>
+        ) : (
+          <span className={`rounded-full px-1.5 text-[11px] leading-5 ${saved.open ? t.countOn : t.countOff}`}>
+            {saved.count}
+          </span>
+        ))}
     </button>
   );
 
@@ -67,6 +125,8 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
     const on = c.id === activeId;
     const st = classicStatus(c);
     const left = c.items.filter((i) => !i.done).length;
+    const dropOk = st !== "striking";
+    const dropLook = dropOk && over === c.id ? t.drop : "";
 
     if (col) {
       const look =
@@ -82,7 +142,11 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
               ? t.colOn
               : t.colOff;
       return (
-        <div key={c.id} className={`group flex items-stretch rounded-lg border transition-all ${look}`}>
+        <div
+          key={c.id}
+          {...(dropOk ? dropProps(c.id, c.id) : {})}
+          className={`group flex items-stretch rounded-lg border transition-all ${look} ${dropLook}`}
+        >
           <button
             type="button"
             role="tab"
@@ -132,9 +196,10 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
         role="tab"
         aria-selected={on}
         onClick={() => setActiveClassic(c.id)}
+        {...(dropOk ? dropProps(c.id, c.id) : {})}
         className={`shrink-0 flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-all ${
           on ? t.on : t.off
-        }`}
+        } ${dropLook}`}
       >
         <span className="max-w-[10rem] truncate">{c.name}</span>
         {left > 0 && (
@@ -160,14 +225,18 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
         >
           {items}
         </div>
+        {savedButton}
       </nav>
     );
   }
 
   return (
-    <div role="tablist" aria-label="Classic lists" className="flex items-center gap-2 overflow-x-auto pb-1">
-      {items}
-      {newButton}
+    <div className="flex items-start gap-2">
+      <div role="tablist" aria-label="Classic lists" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1">
+        {items}
+        {newButton}
+      </div>
+      {savedButton}
     </div>
   );
 }

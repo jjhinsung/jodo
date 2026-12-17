@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Inter } from "next/font/google";
-import ClassicTabs from "../components/ClassicTabs";
+import ClassicTabs, { SAVED_CLASSIC_DRAG_TYPE } from "../components/ClassicTabs";
+import { BookmarkIcon } from "../components/PlanTabs";
 import ConfirmButton from "../components/ConfirmButton";
 import PlanScenery from "../components/PlanScenery";
 import SideTitle from "../components/SideTitle";
@@ -14,15 +15,18 @@ import {
   addClassic,
   addClassicItem,
   addPendingToClassic,
+  applySavedClassic,
   classicStatus,
   deleteClassic,
   deleteClassicItem,
+  deleteSavedClassic,
   editClassicItem,
   formatMinutes,
   moveClassicItemsToPending,
   removePending,
   renameClassic,
   resetClassic,
+  saveClassic,
   setClassicMinutes,
   setClassicNoTimer,
   startClassic,
@@ -31,6 +35,7 @@ import {
   type ClassicItem,
   type ClassicList,
   type PendingItem,
+  type SavedClassic,
 } from "../lib/jodo";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
@@ -49,8 +54,26 @@ export default function ClassicPage() {
   const state = useJodo();
   const list = activeClassic(state);
   const [justCreated, setJustCreated] = useState<string | null>(null);
-  const [dropHere, setDropHere] = useState(false);
+  const [dropHere, setDropHere] = useState<null | "pending" | "saved">(null);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [justSaved, setJustSaved] = useState<string | null>(null); // list id, for the "Saved ✓" flash
   const { go } = useJodoTransition();
+  const alreadySaved = state.savedClassics.some((x) => x.name.trim().toLowerCase() === list.name.trim().toLowerCase());
+
+  function handleSave() {
+    saveClassic(list.id);
+    setJustSaved(list.id);
+    setTimeout(() => setJustSaved((id) => (id === list.id ? null : id)), 1800);
+  }
+
+  const tabProps = {
+    lists: state.classics,
+    activeId: list.id,
+    theme: "brown" as const,
+    onNew: () => setJustCreated(addClassic()),
+    saved: { count: state.savedClassics.length, open: savedOpen, onToggle: () => setSavedOpen((o) => !o) },
+    onDropSaved: (id: string, listId?: string) => applySavedClassic(id, listId),
+  };
 
   const status = classicStatus(list);
   const open = list.items.filter((i) => !i.done);
@@ -71,18 +94,30 @@ export default function ClassicPage() {
       <div data-dirt className="relative z-10 flex-1 min-w-0 pt-10 pb-44">
         <main data-dirt className="px-5 sm:px-10 max-w-3xl mx-auto">
           <div className="lg:hidden">
-            <ClassicTabs
-              lists={state.classics}
-              activeId={list.id}
-              theme="brown"
-              layout="row"
-              onNew={() => setJustCreated(addClassic())}
-            />
+            <ClassicTabs {...tabProps} layout="row" />
           </div>
+
+          {savedOpen && (
+            <SavedListsPanel saved={state.savedClassics} list={list} onClose={() => setSavedOpen(false)} />
+          )}
 
           <div data-dirt className="mt-6 flex flex-wrap items-center gap-3">
             <ListName key={list.id} list={list} autoFocus={justCreated === list.id} />
             <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={list.items.length === 0}
+                title={alreadySaved ? "Update the saved copy of this list" : "Save this list to reuse it any day"}
+                className={`${smallBtn} flex items-center gap-1.5 disabled:opacity-40 ${
+                  justSaved === list.id
+                    ? "border-[#93C5FD] bg-[#1E3A8A] text-white"
+                    : "border-[#6b4d38] text-[#d9c4aa] hover:border-[#93C5FD] hover:text-white"
+                }`}
+              >
+                <BookmarkIcon className="w-3 h-3" />
+                {justSaved === list.id ? "Saved ✓" : alreadySaved ? "Update saved" : "Save list"}
+              </button>
               {done.length > 0 && (
                 <button
                   type="button"
@@ -110,29 +145,39 @@ export default function ClassicPage() {
 
           {state.pending.length > 0 && <PendingPanel pending={state.pending} list={list} />}
 
-          {/* drop a pending task anywhere on the list to add it */}
+          {/* drop a pending task or a saved list anywhere on the list to add it */}
           <div
             onDragOver={(e) => {
-              if (!e.dataTransfer.types.includes(PENDING_DRAG_TYPE)) return;
+              const kind = e.dataTransfer.types.includes(PENDING_DRAG_TYPE)
+                ? "pending"
+                : e.dataTransfer.types.includes(SAVED_CLASSIC_DRAG_TYPE) && status !== "striking"
+                  ? "saved"
+                  : null;
+              if (!kind) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
-              setDropHere(true);
+              setDropHere(kind);
             }}
             onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHere(false);
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHere(null);
             }}
             onDrop={(e) => {
-              const id = e.dataTransfer.getData(PENDING_DRAG_TYPE);
-              setDropHere(false);
-              if (!id) return;
-              e.preventDefault();
-              addPendingToClassic([id], list.id);
+              const pendingId = e.dataTransfer.getData(PENDING_DRAG_TYPE);
+              const savedId = e.dataTransfer.getData(SAVED_CLASSIC_DRAG_TYPE);
+              setDropHere(null);
+              if (pendingId) {
+                e.preventDefault();
+                addPendingToClassic([pendingId], list.id);
+              } else if (savedId && status !== "striking") {
+                e.preventDefault();
+                applySavedClassic(savedId, list.id);
+              }
             }}
             className={`relative rounded-2xl transition-shadow ${dropHere ? "ring-2 ring-[#93C5FD] ring-offset-4 ring-offset-[#2a1c14]" : ""}`}
           >
             {dropHere && (
               <div className="pointer-events-none absolute inset-x-0 -top-3 z-10 mx-auto w-fit rounded-full bg-[#93C5FD] px-3 py-1 text-xs font-bold text-[#1E3A8A]">
-                Drop to add it to {list.name}
+                {dropHere === "saved" ? `Drop to add its tasks to ${list.name}` : `Drop to add it to ${list.name}`}
               </div>
             )}
             <ListEditor key={`edit-${list.id}`} list={list} onStrike={strike} autoFocus={justCreated !== list.id} />
@@ -150,13 +195,7 @@ export default function ClassicPage() {
 
       <aside data-dirt className="relative z-[16] hidden lg:block w-60 xl:w-64 shrink-0">
         <div data-dirt className="sticky top-0 h-screen pl-2 pr-5 pt-10 pb-36">
-          <ClassicTabs
-            lists={state.classics}
-            activeId={list.id}
-            theme="brown"
-            layout="column"
-            onNew={() => setJustCreated(addClassic())}
-          />
+          <ClassicTabs {...tabProps} layout="column" />
         </div>
       </aside>
 
@@ -568,6 +607,100 @@ function PendingPanel({ pending, list }: { pending: PendingItem[]; list: Classic
             Drag one onto the list below, tap + Add, or leave it here for later.
           </p>
         </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Reusable lists ("Weekly errands": laundry, dishes, groceries). Drag one onto a list to add
+ * its tasks, onto "+ New list" for a fresh one, or tap a button.
+ */
+function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list: ClassicList; onClose: () => void }) {
+  const canAdd = classicStatus(list) !== "striking";
+  return (
+    <section
+      aria-label="Saved lists"
+      className="mt-4 rounded-2xl border border-[#93C5FD]/30 bg-[#22170f]/95 p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.35)]"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-bold">
+            <BookmarkIcon className="w-4 h-4 text-[#93C5FD]" /> Saved lists
+          </h2>
+          <p className="mt-0.5 text-sm text-[#a88b72]">
+            Drag one onto a list to add its tasks, or onto “+ New list” for a fresh one.
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close saved lists" className="text-xl leading-none text-[#8a6e57] hover:text-[#F2E9DC]">
+          ×
+        </button>
+      </div>
+
+      {saved.length === 0 ? (
+        <p className="mt-4 rounded-xl border border-dashed border-[#5a4030] px-4 py-6 text-center text-sm text-[#a88b72]">
+          Nothing saved yet. Build a list you repeat (like laundry, dishes, groceries), then hit{" "}
+          <span className="font-semibold text-[#F2E9DC]">Save list</span>.
+        </p>
+      ) : (
+        <ul className="mt-4 space-y-2">
+          {saved.map((s) => (
+            <li
+              key={s.id}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(SAVED_CLASSIC_DRAG_TYPE, s.id);
+                e.dataTransfer.setData("text/plain", s.name);
+                e.dataTransfer.effectAllowed = "copy";
+              }}
+              className="group cursor-grab active:cursor-grabbing rounded-xl border border-[#5a4030] bg-[#3a281c] p-3 transition-colors hover:border-[#93C5FD]/60"
+            >
+              <div className="flex items-center gap-3">
+                <span aria-hidden="true" className="select-none text-[#6b4d38] group-hover:text-[#93C5FD]">
+                  ⋮⋮
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{s.name}</p>
+                  <p className="text-xs text-[#a88b72]">
+                    {s.items.length} {s.items.length === 1 ? "task" : "tasks"} ·{" "}
+                    {s.noTimer ? "no timer" : s.minutes ? formatMinutes(s.minutes) : "no time set"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applySavedClassic(s.id)}
+                  className={`${smallBtn} border-[#F2E9DC] bg-[#F2E9DC] text-[#2a1c14] hover:bg-white`}
+                >
+                  Use as new list
+                </button>
+                {canAdd && (
+                  <button
+                    type="button"
+                    onClick={() => applySavedClassic(s.id, list.id)}
+                    title={`Add these tasks to “${list.name}”`}
+                    className={`${smallBtn} hidden sm:block border-[#6b4d38] text-[#d9c4aa] hover:border-[#C9A27E]`}
+                  >
+                    Add to this list
+                  </button>
+                )}
+                <ConfirmButton
+                  label="×"
+                  confirmLabel="Delete?"
+                  onConfirm={() => deleteSavedClassic(s.id)}
+                  className="rounded-lg px-2 py-1 text-sm text-[#8a6e57] hover:text-red-300"
+                  armedClassName="!text-red-300"
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5 pl-7">
+                {s.items.map((text, i) => (
+                  <span key={i} className="rounded-md border border-[#5a4030] bg-[#2a1c14] px-2 py-0.5 text-[11px] font-semibold text-[#d9c4aa]">
+                    {text}
+                  </span>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );
