@@ -216,44 +216,6 @@ export default function ClassicStrike() {
             </section>
           )}
 
-          {/* ---- the list ---- */}
-          {open.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-[#93C5FD]">
-                To do · {open.length}
-              </h2>
-              <ul className="space-y-[3px]">
-                {open.map((item) => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={false}
-                      onClick={() => toggleClassicItem(item.id, list.id)}
-                      className="group flex w-full items-center gap-4 rounded-lg border border-neutral-800 bg-neutral-900 px-4 py-3.5 text-left transition-colors hover:border-green-500/70"
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-neutral-500 text-xs font-black text-transparent transition-colors group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white">
-                        ✓
-                      </span>
-                      <span className="min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {striking && (
-                <form onSubmit={addExtra} className="mt-3 flex gap-2">
-                  <input
-                    value={extra}
-                    onChange={(e) => setExtra(e.target.value)}
-                    placeholder="Something came up? Type it, Enter ↵"
-                    aria-label="Add a task to this list"
-                    className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-2.5 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
-                  />
-                </form>
-              )}
-            </section>
-          )}
-
           {/* ---- finished ---- */}
           {list.items.length > 0 && open.length === 0 && (
             <section className="rounded-2xl border border-green-800 bg-green-950 px-6 py-7 text-center">
@@ -294,6 +256,55 @@ export default function ClassicStrike() {
             </section>
           )}
 
+          {/* ---- the list: ticked tasks turn green right where they are ---- */}
+          {list.items.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-[#93C5FD]">
+                The list · <span className="text-green-400">{done.length}</span>/{list.items.length}
+              </h2>
+              <ul className="space-y-[3px]">
+                {list.items.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={item.done}
+                      onClick={() => toggleClassicItem(item.id, list.id)}
+                      title={item.done ? "Tap to untick" : undefined}
+                      className={`group flex w-full items-center gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors duration-300 ${
+                        item.done
+                          ? "border-green-600 bg-green-700 text-white hover:bg-green-600"
+                          : "border-neutral-800 bg-neutral-900 hover:border-green-500/70"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors duration-300 ${
+                          item.done
+                            ? "border-white bg-white text-green-700"
+                            : "border-neutral-500 text-transparent group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white"
+                        }`}
+                      >
+                        ✓
+                      </span>
+                      <span className="min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {striking && (
+                <form onSubmit={addExtra} className="mt-3 flex gap-2">
+                  <input
+                    value={extra}
+                    onChange={(e) => setExtra(e.target.value)}
+                    placeholder="Something came up? Type it, Enter ↵"
+                    aria-label="Add a task to this list"
+                    className="min-w-0 flex-1 rounded-lg border border-neutral-800 bg-neutral-950 px-4 py-2.5 text-sm placeholder:text-neutral-600 focus:border-neutral-500 focus:outline-none"
+                  />
+                </form>
+              )}
+            </section>
+          )}
+
           {list.items.length === 0 && (
             <div className="rounded-xl border border-dashed border-neutral-700 px-5 py-10 text-center text-neutral-400">
               <p>This list is empty.</p>
@@ -301,30 +312,6 @@ export default function ClassicStrike() {
                 List some tasks first
               </TransitionLink>
             </div>
-          )}
-
-          {done.length > 0 && (
-            <section>
-              <h2 className="mb-3 text-sm font-extrabold uppercase tracking-[0.2em] text-green-500">Done · {done.length}</h2>
-              <ul className="space-y-[3px]">
-                {done.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-center gap-4 rounded-lg bg-green-900/70 px-4 py-3 text-green-100"
-                  >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-green-600 text-xs font-black text-white">✓</span>
-                    <span className="min-w-0 flex-1 break-words line-through decoration-green-400/60">{item.text}</span>
-                    <button
-                      type="button"
-                      onClick={() => toggleClassicItem(item.id, list.id)}
-                      className="shrink-0 text-xs text-green-300/80 transition-colors hover:text-white"
-                    >
-                      Undo
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
           )}
 
           <div className="flex items-center justify-center gap-5 text-sm">
