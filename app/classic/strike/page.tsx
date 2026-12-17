@@ -21,6 +21,8 @@ import {
   classicTookMinutes,
   formatClock,
   formatMinutes,
+  moveClassicItemsToPending,
+  moveRestToPending,
   pauseClassic,
   resetClassic,
   resumeClassic,
@@ -46,6 +48,7 @@ export default function ClassicStrike() {
   const { go } = useJodoTransition();
   const [askBreak, setAskBreak] = useState<string | null>(null); // the strike it was opened for
   const [extra, setExtra] = useState("");
+  const [swept, setSwept] = useState<string[]>([]); // ticked here just now → play the green wash
 
   const status = classicStatus(list);
   const striking = status === "striking";
@@ -220,6 +223,11 @@ export default function ClassicStrike() {
           {list.items.length > 0 && open.length === 0 && (
             <section className="rounded-2xl border border-green-800 bg-green-950 px-6 py-7 text-center">
               <p className="text-sm font-bold uppercase tracking-[0.25em] text-green-400">✓ List cleared</p>
+              {list.items.some((i) => i.moved) && (
+                <p className="mt-1 text-sm text-green-300">
+                  {list.items.filter((i) => i.moved).length} moved for tmmr
+                </p>
+              )}
               {list.finishedAt !== undefined && noTimer && (
                 <p className="mt-2 text-2xl font-extrabold text-green-100">Took {formatMinutes(classicTookMinutes(list))}</p>
               )}
@@ -264,33 +272,64 @@ export default function ClassicStrike() {
               </h2>
               <ul className="space-y-[3px]">
                 {list.items.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} className="group/row relative">
                     <button
                       type="button"
                       role="checkbox"
                       aria-checked={item.done}
-                      onClick={() => toggleClassicItem(item.id, list.id)}
-                      title={item.done ? "Tap to untick" : undefined}
-                      className={`group flex w-full items-center gap-4 rounded-lg border px-4 py-3.5 text-left transition-colors duration-300 ${
+                      onClick={() => {
+                        if (!item.done) setSwept((ids) => [...ids, item.id]);
+                        toggleClassicItem(item.id, list.id);
+                      }}
+                      title={item.moved ? "Moved for tmmr. Tap to bring it back" : item.done ? "Tap to untick" : undefined}
+                      className={`group relative flex w-full items-center gap-4 overflow-hidden rounded-lg border px-4 py-3.5 text-left transition-colors duration-200 ${
                         item.done
                           ? "border-green-600 bg-green-700 text-white hover:bg-green-600"
-                          : "border-neutral-800 bg-neutral-900 hover:border-green-500/70"
+                          : "border-neutral-800 bg-neutral-900 pr-28 hover:border-[#3B82F6]/70"
                       }`}
                     >
+                      {/* on tick: the block flashes blue and a green wash sweeps over it */}
+                      {item.done && swept.includes(item.id) && (
+                        <span key={item.doneAt} aria-hidden="true" className="tick-sweep pointer-events-none absolute inset-0" />
+                      )}
                       <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors duration-300 ${
+                        className={`relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors duration-500 ${
                           item.done
                             ? "border-white bg-white text-green-700"
-                            : "border-neutral-500 text-transparent group-hover:border-green-600 group-hover:bg-green-600 group-hover:text-white"
+                            : "border-neutral-500 group-hover:border-[#60A5FA]"
                         }`}
                       >
-                        ✓
+                        {item.done && <span className="check-pop">{item.moved ? "→" : "✓"}</span>}
                       </span>
-                      <span className="min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
+                      <span className="relative min-w-0 flex-1 text-lg font-medium break-words">{item.text}</span>
+                      {item.moved && (
+                        <span className="relative shrink-0 rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-green-50">
+                          Moved
+                        </span>
+                      )}
                     </button>
+                    {!item.done && (
+                      <button
+                        type="button"
+                        onClick={() => moveClassicItemsToPending([item.id], list.id)}
+                        title="Can't get to it today? Move it to Pending for another day"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md border border-neutral-700 px-2.5 py-1 text-xs font-semibold text-neutral-400 opacity-60 transition hover:border-[#93C5FD] hover:text-[#93C5FD] hover:opacity-100 group-hover/row:opacity-100"
+                      >
+                        For tmmr
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
+              {open.length > 0 && done.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => moveRestToPending(list.id)}
+                  className="mt-3 w-full rounded-lg border border-dashed border-neutral-700 py-2.5 text-sm font-semibold text-neutral-400 transition-colors hover:border-[#93C5FD] hover:text-[#93C5FD]"
+                >
+                  Done for today? Move the {open.length} left to tmmr →
+                </button>
+              )}
               {striking && (
                 <form onSubmit={addExtra} className="mt-3 flex gap-2">
                   <input

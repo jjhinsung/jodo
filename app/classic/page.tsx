@@ -13,11 +13,14 @@ import {
   activeClassic,
   addClassic,
   addClassicItem,
+  addPendingToClassic,
   classicStatus,
   deleteClassic,
   deleteClassicItem,
   editClassicItem,
   formatMinutes,
+  moveClassicItemsToPending,
+  removePending,
   renameClassic,
   resetClassic,
   setClassicMinutes,
@@ -27,6 +30,7 @@ import {
   useJodo,
   type ClassicItem,
   type ClassicList,
+  type PendingItem,
 } from "../lib/jodo";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
@@ -34,6 +38,7 @@ const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "
 const noSpin =
   "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
 const smallBtn = "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors";
+const PENDING_DRAG_TYPE = "application/x-jodo-pending";
 
 /**
  * Classic: a plain to-do list for low-effort stuff (laundry, dishes, errands).
@@ -44,6 +49,7 @@ export default function ClassicPage() {
   const state = useJodo();
   const list = activeClassic(state);
   const [justCreated, setJustCreated] = useState<string | null>(null);
+  const [dropHere, setDropHere] = useState(false);
   const { go } = useJodoTransition();
 
   const status = classicStatus(list);
@@ -102,7 +108,35 @@ export default function ClassicPage() {
             No priorities, no task timers. Just list it, give it one time limit (or none), and strike.
           </p>
 
-          <ListEditor key={`edit-${list.id}`} list={list} onStrike={strike} autoFocus={justCreated !== list.id} />
+          {state.pending.length > 0 && <PendingPanel pending={state.pending} list={list} />}
+
+          {/* drop a pending task anywhere on the list to add it */}
+          <div
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes(PENDING_DRAG_TYPE)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setDropHere(true);
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropHere(false);
+            }}
+            onDrop={(e) => {
+              const id = e.dataTransfer.getData(PENDING_DRAG_TYPE);
+              setDropHere(false);
+              if (!id) return;
+              e.preventDefault();
+              addPendingToClassic([id], list.id);
+            }}
+            className={`relative rounded-2xl transition-shadow ${dropHere ? "ring-2 ring-[#93C5FD] ring-offset-4 ring-offset-[#2a1c14]" : ""}`}
+          >
+            {dropHere && (
+              <div className="pointer-events-none absolute inset-x-0 -top-3 z-10 mx-auto w-fit rounded-full bg-[#93C5FD] px-3 py-1 text-xs font-bold text-[#1E3A8A]">
+                Drop to add it to {list.name}
+              </div>
+            )}
+            <ListEditor key={`edit-${list.id}`} list={list} onStrike={strike} autoFocus={justCreated !== list.id} />
+          </div>
 
           <p className="mt-6 text-center text-xs text-[#8a6e57]">
             Want this list inside a plan? Open{" "}
@@ -384,11 +418,13 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
         aria-checked={item.done}
         aria-label={`${item.done ? "Untick" : "Tick"} ${item.text}`}
         onClick={() => toggleClassicItem(item.id, listId)}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors ${
-          item.done ? "border-green-600 bg-green-600 text-white" : "border-[#8a6e57] hover:border-green-500 hover:bg-green-500/10"
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-black transition-colors duration-500 ${
+          item.done
+            ? "border-green-600 bg-green-600 text-white"
+            : "border-[#8a6e57] hover:border-[#60A5FA] hover:bg-[#3B82F6]/15"
         }`}
       >
-        {item.done ? "✓" : ""}
+        {item.done && <span className="check-pop">{item.moved ? "→" : "✓"}</span>}
       </button>
       {editing ? (
         <input
@@ -422,6 +458,21 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
           {item.text}
         </button>
       )}
+      {item.moved && (
+        <span className="shrink-0 rounded-full border border-[#93C5FD]/40 px-2 py-0.5 text-[11px] font-semibold text-[#93C5FD]">
+          Moved
+        </span>
+      )}
+      {!item.done && (
+        <button
+          type="button"
+          onClick={() => moveClassicItemsToPending([item.id], listId)}
+          title="Can't get to it today? Move it to Pending for another day"
+          className="shrink-0 rounded-md border border-[#6b4d38] px-2 py-0.5 text-[11px] font-semibold text-[#a88b72] opacity-50 transition hover:border-[#93C5FD] hover:text-[#93C5FD] hover:opacity-100 group-hover:opacity-100"
+        >
+          For tmmr
+        </button>
+      )}
       <button
         type="button"
         aria-label={`Remove ${item.text}`}
@@ -431,5 +482,93 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
         ×
       </button>
     </li>
+  );
+}
+
+function dayLabel(ts: number) {
+  const d = new Date(ts);
+  const today = new Date();
+  const days = Math.round(
+    (new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() -
+      new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+/**
+ * Tasks you didn't get to and moved to Pending. Add them to today's list (button or drag),
+ * leave them waiting, or remove them.
+ */
+function PendingPanel({ pending, list }: { pending: PendingItem[]; list: ClassicList }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="mt-5 rounded-2xl border border-[#93C5FD]/30 bg-[#1E3A8A]/15 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="flex items-center gap-2 text-left"
+        >
+          <span className="text-xs font-bold uppercase tracking-wider text-[#93C5FD]">Pending · {pending.length}</span>
+          <span className="text-[11px] text-[#93C5FD]/70">{open ? "▾" : "▸"}</span>
+        </button>
+        <span className="text-xs text-[#a88b72]">Not done on an earlier list. Do them today?</span>
+        <button
+          type="button"
+          onClick={() => addPendingToClassic(pending.map((p) => p.id), list.id)}
+          className="ml-auto rounded-lg bg-[#93C5FD] px-3 py-1.5 text-xs font-bold text-[#1E3A8A] transition-colors hover:bg-[#BFDBFE]"
+        >
+          Add all to {list.name}
+        </button>
+      </div>
+      {open && (
+        <>
+          <ul className="mt-3 space-y-[3px]">
+            {pending.map((p) => (
+              <li
+                key={p.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(PENDING_DRAG_TYPE, p.id);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
+                className="group flex cursor-grab items-center gap-3 rounded-lg border border-[#93C5FD]/25 bg-[#2a1c14] px-4 py-2.5 active:cursor-grabbing"
+              >
+                <span aria-hidden="true" className="select-none text-sm leading-none text-[#6b4d38]">⋮⋮</span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-medium">{p.text}</p>
+                  <p className="text-[11px] text-[#8a6e57]">
+                    from {p.from || "a list"} · {dayLabel(p.createdAt)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => addPendingToClassic([p.id], list.id)}
+                  className="shrink-0 rounded-md border border-[#93C5FD]/50 px-2.5 py-1 text-xs font-semibold text-[#93C5FD] transition-colors hover:bg-[#93C5FD] hover:text-[#1E3A8A]"
+                >
+                  + Add
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${p.text} from Pending`}
+                  title="Remove from Pending"
+                  onClick={() => removePending(p.id)}
+                  className="shrink-0 px-1 text-xl leading-none text-[#a88b72] opacity-40 transition hover:text-red-400 hover:opacity-100 group-hover:opacity-80"
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-[#8a6e57]">
+            Drag one onto the list below, tap + Add, or leave it here for later.
+          </p>
+        </>
+      )}
+    </section>
   );
 }

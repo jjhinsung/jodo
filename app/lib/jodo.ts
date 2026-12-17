@@ -17,7 +17,23 @@ export type Task = {
 };
 
 /** One line on a Classic list ("Laundry"). */
-export type ClassicItem = { id: string; text: string; done: boolean; doneAt?: number };
+export type ClassicItem = {
+  id: string;
+  text: string;
+  done: boolean;
+  doneAt?: number;
+  moved?: boolean; // not done today — sent to Pending (shows as handled on this list)
+};
+
+/** A Classic task you didn't get to and moved to Pending, waiting to go on another day's list. */
+export type PendingItem = {
+  id: string;
+  text: string;
+  from: string; // the list it came from ("Errands")
+  listId?: string;
+  itemId?: string; // the item it came from, so unticking it there takes it back out of Pending
+  createdAt: number;
+};
 
 /**
  * A Classic list: a plain to-do list for errands. No priorities, no per-task timers —
@@ -74,6 +90,7 @@ export type JodoState = {
   saved: SavedPlan[];
   classics: ClassicList[];
   activeClassicId: string;
+  pending: PendingItem[];
 };
 
 /** After finishing a task (or a break) you get this long to pick — otherwise a random task starts. */
@@ -119,6 +136,7 @@ const EMPTY: JodoState = {
   saved: [],
   classics: [DEFAULT_CLASSIC],
   activeClassicId: DEFAULT_CLASSIC.id,
+  pending: [],
 };
 
 // ---------- parsing / migration ----------
@@ -157,6 +175,22 @@ function normalizeItems(list: unknown): ClassicItem[] {
       text: String(i.text),
       done: Boolean(i.done),
       doneAt: typeof i.doneAt === "number" ? i.doneAt : undefined,
+      moved: i.moved === true ? true : undefined,
+    }));
+}
+
+function normalizePending(list: unknown): PendingItem[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((i): i is Record<string, unknown> => Boolean(i) && typeof i === "object")
+    .filter((i) => typeof i.id === "string" && typeof i.text === "string")
+    .map((i) => ({
+      id: String(i.id),
+      text: String(i.text),
+      from: typeof i.from === "string" ? i.from : "",
+      listId: typeof i.listId === "string" ? i.listId : undefined,
+      itemId: typeof i.itemId === "string" ? i.itemId : undefined,
+      createdAt: Number(i.createdAt) || 0,
     }));
 }
 
@@ -242,6 +276,7 @@ function settings(data: Record<string, unknown> | null) {
   return {
     classics,
     activeClassicId,
+    pending: normalizePending(data?.pending),
     visibleCount: count >= 1 ? Math.min(3, Math.round(count)) : 3,
     multitask: Boolean(data?.multitask),
     saved: Array.isArray(data?.saved)
@@ -744,6 +779,9 @@ export function deleteClassicItem(itemId: string, listId?: string) {
 
 /** Tick / untick. While striking, ticking the last item finishes the list. */
 export function toggleClassicItem(itemId: string, listId?: string) {
+  const s = getSnapshot();
+  const list = s.classics.find((c) => c.id === (listId ?? s.activeClassicId));
+  if (list?.items.find((i) => i.id === itemId)?.moved) return unmoveClassicItem(itemId, list.id);
   updateClassic((c) => {
     const now = Date.now();
     const items = c.items.map((i) => (i.id === itemId ? { ...i, done: !i.done, doneAt: i.done ? undefined : now } : i));
@@ -753,6 +791,83 @@ export function toggleClassicItem(itemId: string, listId?: string) {
     }
     return { ...c, items };
   }, listId);
+}
+
+// ---------- Pending: Classic tasks carried over to another day ----------
+
+/** Didn't get to these today: mark them handled on this list and put them in Pending. */
+export function moveClassicItemsToPending(itemIds: string[], listId?: string) {
+  update((s) => {
+    const id = listId ?? s.activeClassicId;
+    const list = s.classics.find((c) => c.id === id);
+    if (!list) return s;
+    const now = Date.now();
+    const moving = list.items.filter((i) => itemIds.includes(i.id) && !i.done);
+    if (moving.length === 0) return s;
+    const items = list.items.map((i) => (moving.includes(i) ? { ...i, done: true, doneAt: now, moved: true } : i));
+    const added: PendingItem[] = moving.map((i) => ({
+      id: crypto.randomUUID(),
+      text: i.text,
+      from: list.name,
+      listId: list.id,
+      itemId: i.id,
+      createdAt: now,
+    }));
+    // nothing left open while striking → the list is finished
+    const finish = classicStatus(list) === "striking" && items.every((i) => i.done);
+    const next: ClassicList = finish
+      ? { ...list, items, finishedAt: now, pausedMs: pausedTotal(list, now), pause: undefined }
+      : { ...list, items };
+    return {
+      ...s,
+      pending: [...s.pending, ...added],
+      classics: s.classics.map((c) => (c.id === id ? next : c)),
+    };
+  });
+}
+
+/** Everything still open on the list → Pending. */
+export function moveRestToPending(listId?: string) {
+  const s = getSnapshot();
+  const list = s.classics.find((c) => c.id === (listId ?? s.activeClassicId));
+  if (list) moveClassicItemsToPending(list.items.filter((i) => !i.done).map((i) => i.id), list.id);
+}
+
+/** Changed your mind: the item is back on its list (unticked) and out of Pending. */
+function unmoveClassicItem(itemId: string, listId: string) {
+  update((s) => ({
+    ...s,
+    pending: s.pending.filter((p) => p.itemId !== itemId),
+    classics: s.classics.map((c) =>
+      c.id === listId
+        ? {
+            ...c,
+            finishedAt: undefined,
+            items: c.items.map((i) => (i.id === itemId ? { ...i, done: false, doneAt: undefined, moved: undefined } : i)),
+          }
+        : c,
+    ),
+  }));
+}
+
+/** Put pending tasks on a list (today's), taking them out of Pending. */
+export function addPendingToClassic(pendingIds: string[], listId?: string) {
+  update((s) => {
+    const id = listId ?? s.activeClassicId;
+    const taking = s.pending.filter((p) => pendingIds.includes(p.id));
+    if (taking.length === 0 || !s.classics.some((c) => c.id === id)) return s;
+    const fresh = taking.map((p) => ({ id: crypto.randomUUID(), text: p.text, done: false }));
+    return {
+      ...s,
+      pending: s.pending.filter((p) => !pendingIds.includes(p.id)),
+      classics: s.classics.map((c) => (c.id === id ? { ...c, finishedAt: undefined, items: [...c.items, ...fresh] } : c)),
+    };
+  });
+}
+
+/** Drop a task from Pending for good (it stays as it was on its old list). */
+export function removePending(pendingId: string) {
+  update((s) => ({ ...s, pending: s.pending.filter((p) => p.id !== pendingId) }));
 }
 
 /** Tick the next unticked item (the floating timer's one-tap button). */
@@ -797,19 +912,30 @@ export function stopClassic(listId?: string) {
   );
 }
 
-/** Untick everything so a routine list can be run again. */
+/** Untick everything so a routine list can be run again (moved tasks come back out of Pending). */
 export function resetClassic(listId?: string) {
-  updateClassic(
-    (c) => ({
-      ...c,
-      items: c.items.map((i) => ({ ...i, done: false, doneAt: undefined })),
-      startedAt: undefined,
-      pausedMs: undefined,
-      pause: undefined,
-      finishedAt: undefined,
-    }),
-    listId,
-  );
+  update((s) => {
+    const id = listId ?? s.activeClassicId;
+    const list = s.classics.find((c) => c.id === id);
+    if (!list) return s;
+    const moved = new Set(list.items.filter((i) => i.moved).map((i) => i.id));
+    return {
+      ...s,
+      pending: moved.size ? s.pending.filter((p) => !(p.itemId && moved.has(p.itemId))) : s.pending,
+      classics: s.classics.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              items: c.items.map((i) => ({ ...i, done: false, doneAt: undefined, moved: undefined })),
+              startedAt: undefined,
+              pausedMs: undefined,
+              pause: undefined,
+              finishedAt: undefined,
+            }
+          : c,
+      ),
+    };
+  });
 }
 
 export function pauseClassic(minutes: number, listId?: string) {
