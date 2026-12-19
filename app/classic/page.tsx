@@ -618,6 +618,12 @@ function PendingPanel({ pending, list }: { pending: PendingItem[]; list: Classic
  */
 function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list: ClassicList; onClose: () => void }) {
   const canAdd = classicStatus(list) !== "striking";
+  const [used, setUsed] = useState<{ id: string; how: "new" | "add" } | null>(null); // "Added ✓" flash
+  function use(id: string, how: "new" | "add") {
+    applySavedClassic(id, how === "add" ? list.id : undefined);
+    setUsed({ id, how });
+    setTimeout(() => setUsed((u) => (u?.id === id && u.how === how ? null : u)), 1600);
+  }
   return (
     <section
       aria-label="Saved lists"
@@ -629,7 +635,8 @@ function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list
             <BookmarkIcon className="w-4 h-4 text-[#93C5FD]" /> Saved lists
           </h2>
           <p className="mt-0.5 text-sm text-[#a88b72]">
-            Drag one onto a list to add its tasks, or onto “+ New list” for a fresh one.
+            Drag one onto a list to add its tasks, or onto “+ New list” for a fresh one. Using one never
+            removes it — it stays here for every day you repeat it.
           </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close saved lists" className="text-xl leading-none text-[#8a6e57] hover:text-[#F2E9DC]">
@@ -668,19 +675,27 @@ function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list
                 </div>
                 <button
                   type="button"
-                  onClick={() => applySavedClassic(s.id)}
-                  className={`${smallBtn} border-[#F2E9DC] bg-[#F2E9DC] text-[#2a1c14] hover:bg-white`}
+                  onClick={() => use(s.id, "new")}
+                  className={`${smallBtn} ${
+                    used?.id === s.id && used.how === "new"
+                      ? "border-[#93C5FD] bg-[#1E3A8A] text-white"
+                      : "border-[#F2E9DC] bg-[#F2E9DC] text-[#2a1c14] hover:bg-white"
+                  }`}
                 >
-                  Use as new list
+                  {used?.id === s.id && used.how === "new" ? "New list made ✓" : "Use as new list"}
                 </button>
                 {canAdd && (
                   <button
                     type="button"
-                    onClick={() => applySavedClassic(s.id, list.id)}
+                    onClick={() => use(s.id, "add")}
                     title={`Add these tasks to “${list.name}”`}
-                    className={`${smallBtn} hidden sm:block border-[#6b4d38] text-[#d9c4aa] hover:border-[#C9A27E]`}
+                    className={`${smallBtn} hidden sm:block ${
+                      used?.id === s.id && used.how === "add"
+                        ? "border-[#93C5FD] bg-[#1E3A8A] text-white"
+                        : "border-[#6b4d38] text-[#d9c4aa] hover:border-[#C9A27E]"
+                    }`}
                   >
-                    Add to this list
+                    {used?.id === s.id && used.how === "add" ? "Added ✓" : "Add to this list"}
                   </button>
                 )}
                 <ConfirmButton
