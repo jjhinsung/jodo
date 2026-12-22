@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Inter } from "next/font/google";
+import ClassicSwitch from "../components/ClassicSwitch";
 import ClassicTabs, { SAVED_CLASSIC_DRAG_TYPE } from "../components/ClassicTabs";
 import { BookmarkIcon } from "../components/PlanTabs";
 import ConfirmButton from "../components/ConfirmButton";
@@ -42,7 +43,7 @@ const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "
 
 const noSpin =
   "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-const smallBtn = "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors";
+const smallBtn = "whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors";
 const PENDING_DRAG_TYPE = "application/x-jodo-pending";
 
 /**
@@ -89,11 +90,15 @@ export default function ClassicPage() {
   return (
     <div data-dirt className={`${inter.className} flex min-h-screen bg-[#2a1c14] text-[#F2E9DC]`}>
       <PlanScenery />
-      <SideTitle word="CLASSIC" />
+      <SideTitle word="JOT" />
 
       <div data-dirt className="relative z-10 flex-1 min-w-0 pt-10 pb-44">
         <main data-dirt className="px-5 sm:px-10 max-w-3xl mx-auto">
-          <div className="lg:hidden">
+          <div data-dirt>
+            <ClassicSwitch current="jot" theme="brown" />
+          </div>
+
+          <div className="mt-4 lg:hidden">
             <ClassicTabs {...tabProps} layout="row" />
           </div>
 
@@ -102,8 +107,11 @@ export default function ClassicPage() {
           )}
 
           <div data-dirt className="mt-6 flex flex-wrap items-center gap-3">
-            <ListName key={list.id} list={list} autoFocus={justCreated === list.id} />
-            <div className="ml-auto flex items-center gap-2">
+            <div className="min-w-[10rem] flex-1">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#93C5FD]">Classic</p>
+              <ListName key={list.id} list={list} autoFocus={justCreated === list.id} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               <button
                 type="button"
                 onClick={handleSave}
@@ -140,7 +148,7 @@ export default function ClassicPage() {
             </div>
           </div>
           <p className="mt-1 text-sm text-[#a88b72]">
-            No priorities, no task timers. Just list it, give it one time limit (or none), and strike.
+            No priorities, no task timers. Just list it, give it one time limit (or none), and sweep.
           </p>
 
           {state.pending.length > 0 && <PendingPanel pending={state.pending} list={list} />}
@@ -209,7 +217,7 @@ export default function ClassicPage() {
               href="/classic/strike"
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#3B82F6] py-3.5 font-bold tracking-wide text-white transition-colors hover:bg-[#2563EB]"
             >
-              Striking — back to it →
+              Sweeping — back to it →
             </TransitionLink>
           ) : (
             <button
@@ -219,10 +227,10 @@ export default function ClassicPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#F2E9DC] py-3.5 font-bold tracking-wide text-[#2a1c14] transition-colors hover:bg-white disabled:pointer-events-none disabled:bg-[#4a3424] disabled:text-[#a88b72]"
             >
               {canStrike
-                ? `Strike this list — ${open.length} ${open.length === 1 ? "task" : "tasks"}${
+                ? `Sweep this list — ${open.length} ${open.length === 1 ? "task" : "tasks"}${
                     list.noTimer ? ", no timer" : ` in ${formatMinutes(list.minutes || 30)}`
                   } →`
-                : "Add a task to strike this list"}
+                : "Add a task to sweep this list"}
             </button>
           )}
         </div>
@@ -248,7 +256,7 @@ function ListName({ list, autoFocus }: { list: ClassicList; autoFocus: boolean }
       }}
       aria-label="List name"
       placeholder="Name this list"
-      className="min-w-0 flex-1 bg-transparent text-3xl font-extrabold tracking-tight placeholder:text-[#6b4d38] rounded-lg px-1 -mx-1 border border-transparent hover:border-[#5a4030] focus:border-[#C9A27E] focus:outline-none"
+      className="w-full min-w-0 bg-transparent text-3xl font-extrabold tracking-tight placeholder:text-[#6b4d38] rounded-lg px-1 -mx-1 border border-transparent hover:border-[#5a4030] focus:border-[#C9A27E] focus:outline-none"
     />
   );
 }
@@ -295,7 +303,7 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
     `flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider mb-2 transition-colors ${
       step === s ? "text-[#F2E9DC]" : "text-[#a88b72]"
     }`;
-  const kbd = "rounded border border-[#6b4d38] bg-[#2a1c14] px-1.5 py-0.5 font-mono text-[10px] normal-case tracking-normal text-[#F2E9DC]";
+  const kbd = "whitespace-nowrap rounded border border-[#6b4d38] bg-[#2a1c14] px-1.5 py-0.5 font-mono text-[10px] normal-case tracking-normal text-[#F2E9DC]";
 
   return (
     <div
@@ -365,7 +373,7 @@ function ListEditor({ list, onStrike, autoFocus }: { list: ClassicList; onStrike
           2 · Time for the whole list
           {step === "time" && (
             <span className="ml-auto flex items-center gap-1.5 normal-case tracking-normal font-normal text-[11px] text-[#C9A27E]">
-              <kbd className={kbd}>Enter ↵</kbd> to start striking
+              <kbd className={kbd}>Enter ↵</kbd> to start sweeping
             </span>
           )}
         </span>
@@ -447,7 +455,7 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
 
   return (
     <li
-      className={`group flex items-center gap-4 rounded-lg border px-4 py-3 transition-colors ${
+      className={`group flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border px-3 py-3 transition-colors sm:flex-nowrap sm:gap-4 sm:px-4 ${
         item.done ? "border-transparent bg-[#2f2017] text-[#8a6e57]" : "border-[#5a4030] bg-[#2a1c14] text-[#F2E9DC] hover:border-[#6b4d38]"
       } ${fresh ? "classic-pop" : ""}`}
     >
@@ -497,20 +505,25 @@ function ItemRow({ item, listId, fresh }: { item: ClassicItem; listId: string; f
           {item.text}
         </button>
       )}
-      {item.moved && (
-        <span className="shrink-0 rounded-full border border-[#93C5FD]/40 px-2 py-0.5 text-[11px] font-semibold text-[#93C5FD]">
-          Moved
-        </span>
-      )}
-      {!item.done && (
-        <button
-          type="button"
-          onClick={() => moveClassicItemsToPending([item.id], listId)}
-          title="Can't get to it today? Move it to Pending for another day"
-          className="shrink-0 rounded-md border border-[#6b4d38] px-2 py-0.5 text-[11px] font-semibold text-[#a88b72] opacity-50 transition hover:border-[#93C5FD] hover:text-[#93C5FD] hover:opacity-100 group-hover:opacity-100"
-        >
-          For tmmr
-        </button>
+      {/* phones: on its own line under the task, so the name keeps the full width */}
+      {(item.moved || !item.done) && (
+        <div className="order-last w-full pl-9 sm:order-none sm:w-auto sm:shrink-0 sm:pl-0">
+          {item.moved && (
+            <span className="shrink-0 rounded-full border border-[#93C5FD]/40 px-2 py-0.5 text-[11px] font-semibold text-[#93C5FD]">
+              Moved
+            </span>
+          )}
+          {!item.done && (
+            <button
+              type="button"
+              onClick={() => moveClassicItemsToPending([item.id], listId)}
+              title="Can't get to it today? Move it to Pending for another day"
+              className="shrink-0 rounded-md border border-[#6b4d38] px-2 py-0.5 text-[11px] font-semibold text-[#a88b72] opacity-50 transition hover:border-[#93C5FD] hover:text-[#93C5FD] hover:opacity-100 group-hover:opacity-100"
+            >
+              For tmmr
+            </button>
+          )}
+        </div>
       )}
       <button
         type="button"
@@ -575,9 +588,9 @@ function PendingPanel({ pending, list }: { pending: PendingItem[]; list: Classic
                   e.dataTransfer.setData(PENDING_DRAG_TYPE, p.id);
                   e.dataTransfer.effectAllowed = "copy";
                 }}
-                className="group flex cursor-grab items-center gap-3 rounded-lg border border-[#93C5FD]/25 bg-[#2a1c14] px-4 py-2.5 active:cursor-grabbing"
+                className="group flex cursor-grab items-center gap-2 rounded-lg border border-[#93C5FD]/25 bg-[#2a1c14] px-3 py-2.5 sm:gap-3 sm:px-4 active:cursor-grabbing"
               >
-                <span aria-hidden="true" className="select-none text-sm leading-none text-[#6b4d38]">⋮⋮</span>
+                <span aria-hidden="true" className="hidden select-none text-sm leading-none text-[#6b4d38] sm:block">⋮⋮</span>
                 <div className="min-w-0 flex-1">
                   <p className="break-words font-medium">{p.text}</p>
                   <p className="text-[11px] text-[#8a6e57]">
@@ -662,11 +675,11 @@ function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list
               }}
               className="group cursor-grab active:cursor-grabbing rounded-xl border border-[#5a4030] bg-[#3a281c] p-3 transition-colors hover:border-[#93C5FD]/60"
             >
-              <div className="flex items-center gap-3">
-                <span aria-hidden="true" className="select-none text-[#6b4d38] group-hover:text-[#93C5FD]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap">
+                <span aria-hidden="true" className="hidden sm:block select-none text-[#6b4d38] group-hover:text-[#93C5FD]">
                   ⋮⋮
                 </span>
-                <div className="min-w-0 flex-1">
+                <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                   <p className="truncate font-semibold">{s.name}</p>
                   <p className="text-xs text-[#a88b72]">
                     {s.items.length} {s.items.length === 1 ? "task" : "tasks"} ·{" "}
@@ -689,7 +702,7 @@ function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list
                     type="button"
                     onClick={() => use(s.id, "add")}
                     title={`Add these tasks to “${list.name}”`}
-                    className={`${smallBtn} hidden sm:block ${
+                    className={`${smallBtn} ${
                       used?.id === s.id && used.how === "add"
                         ? "border-[#93C5FD] bg-[#1E3A8A] text-white"
                         : "border-[#6b4d38] text-[#d9c4aa] hover:border-[#C9A27E]"
@@ -706,7 +719,7 @@ function SavedListsPanel({ saved, list, onClose }: { saved: SavedClassic[]; list
                   armedClassName="!text-red-300"
                 />
               </div>
-              <div className="mt-2 flex flex-wrap gap-1.5 pl-7">
+              <div className="mt-2 flex flex-wrap gap-1.5 sm:pl-7">
                 {s.items.map((text, i) => (
                   <span key={i} className="rounded-md border border-[#5a4030] bg-[#2a1c14] px-2 py-0.5 text-[11px] font-semibold text-[#d9c4aa]">
                     {text}

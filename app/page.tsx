@@ -1,6 +1,7 @@
 import { Inter, Unbounded } from "next/font/google";
 import HomeSky from "./components/HomeSky";
 import SwayText from "./components/SwayText";
+import SweepLink from "./components/SweepLink";
 import TransitionLink from "./components/TransitionLink";
 
 const inter = Inter({ subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
@@ -30,7 +31,7 @@ const STEPS = [
   },
   {
     title: "Classic",
-    body: "For quick errands. List tasks with no priorities or timers (type, Enter, repeat), give the whole list one time limit, and strike it. Drag a Classic list into a plan to strike it as one task.",
+    body: "For quick errands, with no priorities or task timers. Jot your list (type, Enter, repeat) and give it one time limit, or none. Then Sweep: tick things off. Drag a Classic list into a plan to strike it as one task.",
   },
 ];
 
@@ -72,7 +73,12 @@ export default function Home() {
             <SwayText text="Beats task paralysis, creates time pressure, boosts natural dopamine." />
           </h1>
 
-          <p className="mt-40 text-xl text-center text-[#F2E9DC]/70 font-medium">
+          {/* Focus: Plan and Strike */}
+          <div className="mt-32 text-center">
+            <p className="text-sm font-bold uppercase tracking-[0.25em] text-[#F2E9DC]">Focus</p>
+            <p className="mt-1 text-sm text-[#F2E9DC]/60">Studying and deep work</p>
+          </div>
+          <p className="mt-6 text-xl text-center text-[#F2E9DC]/70 font-medium">
             <SwayText text="Plan first, then strike." />
           </p>
 
@@ -80,7 +86,7 @@ export default function Home() {
             <TransitionLink
                 kind="warp"
                 href="/plan"
-                className="group relative inline-block px-14 py-5 rounded-xl bg-[#F2E9DC] text-neutral-950 font-bold text-xl tracking-wide transition-all duration-200 hover:-translate-y-1 hover:bg-white hover:shadow-[0_10px_30px_-5px_rgba(242,233,220,0.45)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2E9DC]/50"
+                className="group relative inline-block w-48 text-center px-14 py-5 rounded-xl bg-[#F2E9DC] text-neutral-950 font-bold text-xl tracking-wide transition-all duration-200 hover:-translate-y-1 hover:bg-white hover:shadow-[0_10px_30px_-5px_rgba(242,233,220,0.45)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2E9DC]/50"
             >
                 Plan
                 <span
@@ -100,7 +106,7 @@ export default function Home() {
             <TransitionLink
               kind="slash"
               href="/strike"
-              className="group relative inline-block px-14 py-5 rounded-xl bg-transparent text-[#F2E9DC] font-bold text-xl tracking-wide border-2 border-[#F2E9DC]/40 transition-all duration-200 hover:-translate-y-1 hover:bg-red-600 hover:border-red-600 hover:text-white hover:shadow-[0_10px_30px_-5px_rgba(239,68,68,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-500/50"
+              className="group relative inline-block w-48 text-center px-14 py-5 rounded-xl bg-transparent text-[#F2E9DC] font-bold text-xl tracking-wide border-2 border-[#F2E9DC]/40 transition-all duration-200 hover:-translate-y-1 hover:bg-red-600 hover:border-red-600 hover:text-white hover:shadow-[0_10px_30px_-5px_rgba(239,68,68,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-red-500/50"
             >
               Strike
               <span
@@ -113,14 +119,18 @@ export default function Home() {
           </div>
 
           {/* Classic: plain lists for errands — its own colour, royal blue */}
-          <div className="mt-10 flex flex-col items-center gap-3">
-            <p className="text-sm text-[#F2E9DC]/60">Just errands? A plain list with one timer.</p>
+          <div className="mx-auto mt-14 max-w-md border-t border-[#F2E9DC]/15 pt-10 text-center">
+            <p className="text-sm font-bold uppercase tracking-[0.25em] text-[#93C5FD]">Classic</p>
+            <p className="mt-1 text-sm text-[#F2E9DC]/60">Just errands? A plain list with one timer.</p>
+          </div>
+
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-5">
             <TransitionLink
               kind="slide"
               href="/classic"
-              className="group relative inline-block px-14 py-5 rounded-xl bg-[#3B82F6] text-white font-bold text-xl tracking-wide transition-all duration-200 hover:-translate-y-1 hover:bg-[#60A5FA] hover:shadow-[0_10px_30px_-5px_rgba(59,130,246,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#3B82F6]/50"
+              className="group relative inline-block w-48 text-center px-14 py-5 rounded-xl bg-[#3B82F6] text-white font-bold text-xl tracking-wide transition-all duration-200 hover:-translate-y-1 hover:bg-[#60A5FA] hover:shadow-[0_10px_30px_-5px_rgba(59,130,246,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#3B82F6]/50"
             >
-              Classic
+              Jot
               <span
                 aria-hidden="true"
                 className="absolute right-5 top-1/2 -translate-y-1/2 -translate-x-2 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100"
@@ -128,6 +138,16 @@ export default function Home() {
                 →
               </span>
             </TransitionLink>
+
+            <SweepLink className="group relative inline-block w-48 text-center px-14 py-5 rounded-xl bg-transparent text-[#93C5FD] font-bold text-xl tracking-wide border-2 border-[#3B82F6]/70 transition-all duration-200 hover:-translate-y-1 hover:bg-[#3B82F6] hover:border-[#3B82F6] hover:text-white hover:shadow-[0_10px_30px_-5px_rgba(59,130,246,0.6)] active:translate-y-0 active:scale-95 active:shadow-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#3B82F6]/50">
+              Sweep
+              <span
+                aria-hidden="true"
+                className="absolute right-5 top-1/2 -translate-y-1/2 -translate-x-2 opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100"
+              >
+                →
+              </span>
+            </SweepLink>
           </div>
         </div>
       </section>

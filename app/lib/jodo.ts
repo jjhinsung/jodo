@@ -751,6 +751,15 @@ export function classicStatus(c: ClassicList): "draft" | "striking" | "done" {
   return "draft";
 }
 
+/** If the list you're on has no clock running but another one does, switch to that one. */
+export function showSweepingClassic() {
+  update((s) => {
+    if (classicStatus(activeClassic(s)) === "striking") return s;
+    const running = s.classics.find((c) => classicStatus(c) === "striking");
+    return running ? { ...s, activeClassicId: running.id } : s;
+  });
+}
+
 export function addClassic(name = "New list"): string {
   const list: ClassicList = { id: crypto.randomUUID(), name, items: [], minutes: 0, createdAt: Date.now() };
   update((s) => ({ ...s, classics: [...s.classics, list], activeClassicId: list.id }));

@@ -172,7 +172,7 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
                 ? "Empty"
                 : st === "done"
                   ? "All done"
-                  : `${left} left${c.noTimer ? " · no timer" : c.minutes ? ` · ${c.minutes} min` : ""}${st === "striking" ? " · striking" : ""}`}
+                  : `${left} left${c.noTimer ? " · no timer" : c.minutes ? ` · ${c.minutes} min` : ""}${st === "striking" ? " · sweeping" : ""}`}
             </span>
           </button>
           {lists.length > 1 && (
@@ -231,8 +231,8 @@ export default function ClassicTabs({ lists, activeId, theme, layout = "row", on
   }
 
   return (
-    <div className="flex items-start gap-2">
-      <div role="tablist" aria-label="Classic lists" className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1">
+    <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
+      <div role="tablist" aria-label="Classic lists" className="flex w-full min-w-0 items-center sm:w-auto sm:flex-1 gap-2 overflow-x-auto pb-1">
         {items}
         {newButton}
       </div>

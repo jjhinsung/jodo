@@ -714,7 +714,7 @@ function ClassicPanel({ lists, activePlan, onClose }: { lists: ClassicList[]; ac
       </ul>
       <p className="mt-3 text-xs text-[#8a6e57]">
         Make or edit lists on the{" "}
-        <TransitionLink kind="warp" href="/classic" className="font-semibold text-[#d9c4aa] underline underline-offset-2 hover:text-white">
+        <TransitionLink kind="slide" href="/classic" className="font-semibold text-[#d9c4aa] underline underline-offset-2 hover:text-white">
           Classic
         </TransitionLink>{" "}
         page. Adding copies the list, so the original stays as it is.

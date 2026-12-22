@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Inter } from "next/font/google";
 import { BreakPicker, BreakTimer } from "../../components/Breaks";
+import ClassicSwitch from "../../components/ClassicSwitch";
 import ClassicTabs from "../../components/ClassicTabs";
 import ConfirmButton from "../../components/ConfirmButton";
 import { useFloat } from "../../components/FloatingTimer";
@@ -95,10 +96,14 @@ export default function ClassicStrike() {
 
   return (
     <div className={`${inter.className} flex min-h-screen bg-neutral-950 text-neutral-100`}>
-      <SideTitle word="STRIKE" />
+      <SideTitle word="SWEEP" />
 
       <div className="flex-1 min-w-0 pt-10 pb-32">
         <main className="px-5 sm:px-10 max-w-2xl mx-auto space-y-6">
+          <div>
+            <ClassicSwitch current="sweep" theme="black" />
+          </div>
+
           <div className="lg:hidden">
             <ClassicTabs lists={state.classics} activeId={list.id} theme="black" layout="row" />
           </div>
@@ -347,19 +352,19 @@ export default function ClassicStrike() {
           {list.items.length === 0 && (
             <div className="rounded-xl border border-dashed border-neutral-700 px-5 py-10 text-center text-neutral-400">
               <p>This list is empty.</p>
-              <TransitionLink kind="warp" href="/classic" className="mt-3 inline-block font-semibold text-white underline underline-offset-4">
+              <TransitionLink kind="slide" href="/classic" className="mt-3 inline-block font-semibold text-white underline underline-offset-4">
                 List some tasks first
               </TransitionLink>
             </div>
           )}
 
           <div className="flex items-center justify-center gap-5 text-sm">
-            <TransitionLink kind="warp" href="/classic" className="text-neutral-500 transition-colors hover:text-neutral-300">
-              ← Back to Classic
+            <TransitionLink kind="slide" href="/classic" className="text-neutral-500 transition-colors hover:text-neutral-300">
+              ← Back to Jot
             </TransitionLink>
             {striking && (
               <ConfirmButton
-                label="End strike"
+                label="End sweep"
                 confirmLabel="Tap again to stop the clock"
                 onConfirm={() => stopClassic(list.id)}
                 className="text-neutral-500 transition-colors hover:text-red-300"
