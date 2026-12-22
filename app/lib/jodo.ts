@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type CSSProperties } from "react";
+import { accountsEnabled } from "./sync/enabled";
 
 export type Status = "todo" | "active" | "done";
 
@@ -128,6 +129,8 @@ export const FLASH_AFTER_SECONDS = 30 * 60;
 
 const KEY = "jodo-state-v2";
 const OLD_KEYS = ["jodo-state", "jodo-tasks"]; // single-list versions
+/** Who this browser is signed in as. Their data lives under its own key; the guest keeps KEY. */
+export const ACCOUNT_KEY = "jodo-account";
 
 const DEFAULT_PLAN: Plan = { id: "default", name: "Today", tasks: [], locked: false, createdAt: 0 };
 const DEFAULT_CLASSIC: ClassicList = { id: "classic-default", name: "Errands", items: [], minutes: 0, createdAt: 0 };
@@ -345,16 +348,40 @@ function read(key: string): string | null {
 // Snapshots must be referentially stable between changes, so cache by the raw string.
 let cache: { key: string | undefined; state: JodoState } = { key: undefined, state: EMPTY };
 const listeners = new Set<() => void>();
+const changeListeners = new Set<() => void>(); // edits made in this tab, for sync
+
+export type RememberedAccount = { uid: string; email: string | null; provider: "password" | "google" };
+
+export function rememberedAccount(): RememberedAccount | null {
+  if (!accountsEnabled) return null;
+  try {
+    const a = JSON.parse(read(ACCOUNT_KEY) ?? "null");
+    return a && typeof a.uid === "string" ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where a user's state is saved (null = guest). */
+export function stateKey(uid: string | null): string {
+  return uid === null ? KEY : `${KEY}:u:${uid}`;
+}
+
+function currentKey() {
+  return stateKey(rememberedAccount()?.uid ?? null);
+}
 
 function getSnapshot(): JodoState {
-  const raw = read(KEY);
+  const key = currentKey();
+  const raw = read(key);
   if (raw !== null) {
     if (cache.key !== raw) cache = { key: raw, state: parseCurrent(raw) };
     return cache.state;
   }
+  if (key !== KEY) return EMPTY; // old saves belong to the guest only
   const old = OLD_KEYS.map(read).find((r) => r !== null) ?? null;
-  const key = `old:${old ?? ""}`;
-  if (cache.key !== key) cache = { key, state: old ? parseOld(old) : EMPTY };
+  const oldKey = `old:${old ?? ""}`;
+  if (cache.key !== oldKey) cache = { key: oldKey, state: old ? parseOld(old) : EMPTY };
   return cache.state;
 }
 
@@ -365,7 +392,7 @@ function getServerSnapshot(): JodoState {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY || e.key === null) listener();
+    if (e.key === null || e.key === ACCOUNT_KEY || e.key === currentKey()) listener();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -380,12 +407,103 @@ function update(fn: (s: JodoState) => JodoState) {
   if (next === prev) return;
   const raw = JSON.stringify(next);
   try {
-    localStorage.setItem(KEY, raw);
+    localStorage.setItem(currentKey(), raw);
   } catch {
     /* storage unavailable — keep going in memory */
   }
   cache = { key: raw, state: next };
   listeners.forEach((l) => l());
+  changeListeners.forEach((l) => l());
+}
+
+// ---------- holding automatic changes until the copy here is current ----------
+
+const WAIT = 5000;
+let waitingSince = Date.now(); // page load, or the last time this page may have fallen behind
+let heard = false; // from the server, since then
+let beat = Date.now();
+const staleListeners = new Set<() => void>();
+
+/** This page may be out of date (long hidden or asleep): wait for the server again. */
+export function fellBehind() {
+  waitingSince = beat = Date.now();
+  heard = false;
+  staleListeners.forEach((l) => l());
+}
+
+export function heardFromServer() {
+  heard = true;
+}
+
+export function onFellBehind(listener: () => void) {
+  staleListeners.add(listener);
+  return () => {
+    staleListeners.delete(listener);
+  };
+}
+
+/** Call often: a long gap between calls means the computer slept. */
+export function keepBeat() {
+  const now = Date.now();
+  const limit = document.visibilityState === "hidden" ? 90_000 : 30_000; // hidden tabs tick slowly
+  const slept = now - beat > limit;
+  beat = now;
+  if (slept) fellBehind();
+}
+
+/**
+ * May the app change things on its own (start a task, end a break)? Signed in, that waits for the
+ * server so a stale copy can't override another device — never offline, never more than 5 seconds.
+ */
+export function mayAutoAct(): boolean {
+  if (!rememberedAccount()) return true;
+  keepBeat();
+  return heard || !navigator.onLine || Date.now() - waitingSince >= WAIT;
+}
+
+// ---------- for account sync (app/lib/sync) ----------
+
+export function emptyState(): JodoState {
+  return EMPTY;
+}
+
+/** Read a saved state back; null if it isn't one (so sync never mistakes junk for "all deleted"). */
+export function parseState(raw: string): JodoState | null {
+  try {
+    const data = JSON.parse(raw);
+    return Array.isArray(data?.plans) && Array.isArray(data?.classics) ? parseCurrent(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The saved state of the guest (null) or of one account. */
+export function readState(uid: null): JodoState;
+export function readState(uid: string): JodoState | null;
+export function readState(uid: string | null): JodoState | null {
+  const raw = read(stateKey(uid));
+  if (uid !== null) return raw === null ? null : parseState(raw);
+  if (raw !== null) return parseCurrent(raw);
+  const old = OLD_KEYS.map(read).find((r) => r !== null);
+  return old ? parseOld(old) : EMPTY;
+}
+
+/** Replace a saved state. Throws if storage won't take it. */
+export function writeState(uid: string | null, state: JodoState) {
+  localStorage.setItem(stateKey(uid), JSON.stringify(state));
+  refresh();
+}
+
+/** Re-render everything, e.g. after the signed-in account changed in this tab. */
+export function refresh() {
+  listeners.forEach((l) => l());
+}
+
+export function onLocalChange(listener: () => void) {
+  changeListeners.add(listener);
+  return () => {
+    changeListeners.delete(listener);
+  };
 }
 
 /** Change one plan (the active one unless an id is given). Return the same plan to skip. */
@@ -545,7 +663,7 @@ export function breakThenNext(minutes: number, startedAt = Date.now()) {
  */
 export function settleBetween(now = Date.now()) {
   updatePlan((p, s) => {
-    if (!p.between || p.pause) return p;
+    if (!p.between || p.pause || !mayAutoAct()) return p;
     const deadline = p.between.at + DECIDE_SECONDS * 1000;
     if (now < deadline) return p;
     const offered = strikeQueue(p).slice(0, Math.max(1, s.visibleCount));
@@ -589,7 +707,7 @@ export function pausePlan(minutes: number) {
 /** End the break (early, or when its timer runs out): running timers pick up where they froze. */
 export function resumePlan() {
   updatePlan((p) => {
-    if (!p.pause) return p;
+    if (!p.pause || (Date.now() >= p.pause.until && !mayAutoAct())) return p; // run out = automatic
     const end = Math.min(Date.now(), p.pause.until);
     const pause = p.pause;
     const resumed: Plan = {
@@ -1033,7 +1151,10 @@ export function pauseClassic(minutes: number, listId?: string) {
 }
 
 export function resumeClassic(listId?: string) {
-  updateClassic((c) => (c.pause ? { ...c, pausedMs: pausedTotal(c, Date.now()), pause: undefined } : c), listId);
+  updateClassic((c) => {
+    if (!c.pause || (Date.now() >= c.pause.until && !mayAutoAct())) return c; // run out = automatic
+    return { ...c, pausedMs: pausedTotal(c, Date.now()), pause: undefined };
+  }, listId);
 }
 
 /** Break time so far, including a break still running. */

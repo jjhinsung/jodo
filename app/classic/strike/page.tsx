@@ -22,6 +22,7 @@ import {
   classicTookMinutes,
   formatClock,
   formatMinutes,
+  mayAutoAct,
   moveClassicItemsToPending,
   moveRestToPending,
   pauseClassic,
@@ -73,7 +74,7 @@ export default function ClassicStrike() {
 
   // the break is over: ring and get back to it
   useEffect(() => {
-    if (pause && now >= pause.until) {
+    if (pause && now >= pause.until && mayAutoAct()) {
       if (now - pause.until < 5000) alarm.ring();
       resumeClassic(list.id);
     }

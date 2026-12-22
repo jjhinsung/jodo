@@ -1,3 +1,5 @@
+import { accountsEnabled } from "../lib/sync/enabled";
+import AccountButton from "./AccountButton";
 import TransitionLink from "./TransitionLink";
 
 type Props = {
@@ -20,9 +22,15 @@ export default function SideTitle({ word }: Props) {
         <span className="text-sm font-bold tracking-tight text-neutral-950">Home</span>
       </TransitionLink>
 
+      {accountsEnabled && (
+        <div className="absolute left-6 top-[5.5rem] w-14">
+          <AccountButton variant="compact" />
+        </div>
+      )}
+
       <h1
         aria-label={word}
-        className="flex-1 flex flex-col items-center justify-center pt-20 pb-10 text-4xl sm:text-6xl font-extrabold leading-[1.05] tracking-tight"
+        className={`flex-1 flex flex-col items-center justify-center ${accountsEnabled ? "pt-32" : "pt-20"} pb-10 text-4xl sm:text-6xl font-extrabold leading-[1.05] tracking-tight`}
       >
         {word.split("").map((letter, i) => (
           <span key={i} aria-hidden="true">

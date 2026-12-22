@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import TransitionProvider from "./components/TransitionProvider";
 import { FloatProvider } from "./components/FloatingTimer";
+import AccountSync from "./lib/sync/AccountSync";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <AccountSync />
         <FloatProvider>
           <TransitionProvider>{children}</TransitionProvider>
         </FloatProvider>

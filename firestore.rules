@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Each person can reach one document, their own. Everything else is denied (including lists).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/state/main {
+      allow get, delete: if owner(uid);
+      allow create, update: if owner(uid) && valid();
+    }
+  }
+
+  function owner(uid) {
+    return request.auth != null && request.auth.uid == uid;
+  }
+
+  function valid() {
+    let data = request.resource.data;
+    return data.keys().hasOnly(['v', 'rev', 'json', 'updatedAt'])
+      && data.keys().hasAll(['v', 'rev', 'json', 'updatedAt'])
+      && data.v is int && data.v == 1
+      && data.rev is int && data.rev >= 1
+      && data.json is string && data.json.size() <= 1000000
+      && data.updatedAt == request.time;
+  }
+}

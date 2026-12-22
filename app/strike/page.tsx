@@ -27,6 +27,7 @@ import {
   clearCompleted,
   completeTask,
   formatClock,
+  mayAutoAct,
   pausePlan,
   reopenTask,
   resumePlan,
@@ -77,7 +78,7 @@ export default function Strike() {
 
   // The break is over: ring and get back to it (a between-tasks break starts the next task).
   useEffect(() => {
-    if (pause && now >= pause.until) {
+    if (pause && now >= pause.until && mayAutoAct()) {
       if (now - pause.until < 5000) alarm.ring();
       resumePlan();
     }
@@ -86,7 +87,7 @@ export default function Strike() {
   // Didn't pick a task or a break within the minute → a random task starts (with a ring if it just happened).
   const between = !pause ? plan.between : undefined;
   useEffect(() => {
-    if (between && now >= between.at + DECIDE_SECONDS * 1000) {
+    if (between && now >= between.at + DECIDE_SECONDS * 1000 && mayAutoAct()) {
       if (now - (between.at + DECIDE_SECONDS * 1000) < 5000) alarm.ring();
       settleBetween(now);
     }

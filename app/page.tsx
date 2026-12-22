@@ -1,4 +1,6 @@
 import { Inter, Unbounded } from "next/font/google";
+import { accountsEnabled } from "./lib/sync/enabled";
+import AccountButton from "./components/AccountButton";
 import HomeSky from "./components/HomeSky";
 import SwayText from "./components/SwayText";
 import SweepLink from "./components/SweepLink";
@@ -40,7 +42,12 @@ const TIPS = [
   { label: "Pause:", body: "pick a break length. Your timers freeze until the break ends." },
   { label: "Save plan:", body: "reuse routines you do often. Drag a saved plan onto a tab, or open a new tab from it." },
   { label: "Plans list:", body: "every plan sits on the right side. Locked plans are at the top and finished ones are at the bottom." },
-  { label: "Your data:", body: "plans are saved in this browser, so use the same browser on the same device." },
+  {
+    label: "Your data:",
+    body: accountsEnabled
+      ? "sign in to keep your plans on every device. Without an account, they're saved in this browser only."
+      : "plans are saved in this browser, so use the same browser on the same device.",
+  },
 ];
 
 export default function Home() {
@@ -53,6 +60,12 @@ export default function Home() {
         <div className="absolute top-6 left-6 flex items-center justify-center w-14 h-14 rounded-xl bg-[#F2E9DC] shadow-sm">
           <span className="text-sm font-bold tracking-tight text-neutral-950">Home</span>
         </div>
+
+        {accountsEnabled && (
+          <div className="absolute top-6 right-6">
+            <AccountButton />
+          </div>
+        )}
 
         <div className="max-w-6xl mx-auto text-left">
           <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.1] text-balance">
